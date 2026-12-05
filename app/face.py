@@ -13,6 +13,9 @@ a printed badge that is a lamp on the unit (the VINYL and CDJ indicators beside
 JOG MODE) gives its [byte, mask] as a fifth value: it is dark until that bit is
 set.
 A knob with `level` sets that report byte to its position, 0-255.
+`needle_report` wires the needle search strip: a touch bit [byte, mask] held
+while the finger is down, and the position from 0 to `max` across the strip
+in two level bytes (`hi`, `lo`).
 A lever (`latch`) stays where it was put: a click holds its bit, the next one
 lets go.
 
@@ -265,6 +268,7 @@ class Face:
     standby_icon: tuple = (-18.0, -29.0)    # the power symbol, from the standby lamp
     frame: tuple | None = None      # the LCD's pixels as the board draws them
     jog_counter: dict | None = None # the platter's report scale, where the jog counter has been measured
+    needle_report: dict | None = None   # how the needle search strip reports, where it is known
     slider_off: int | None = None   # the report byte of the tempo slider's position word, where it has been measured
     slider_invert: bool = False     # the slider's word falls as it moves towards '+'
     jog_display: object = ""        # the jog's own display: its decoder, "module.Class", or its bytes in MAIN's frame, {"at": n}
@@ -572,6 +576,13 @@ def _load_console(d):
         ink=tuple(d.get("ink", ())), light=_units(d.get("light", ())))
 
 
+def _needle_report(n):
+    if not n:
+        return None
+    return {"touch": (int(n["touch"][0], 16), n["touch"][1]), "hi": int(n["hi"], 16),
+            "lo": int(n["lo"], 16), "max": n["max"]}
+
+
 def _own(model, ref):
     return "faces.%s.%s" % (model, ref) if ref else ""
 
@@ -593,6 +604,7 @@ def load(model):
     return Face(
         title=d["title"], art=_own(model, d.get("art", "")), size=_units(d["size"]), panel=_units(d["panel"]), screen=_units(d["screen"]),
         needle=_units(d["needle"]) if d.get("needle") else None,
+        needle_report=_needle_report(d.get("needle_report")),
         rotary=_units(r["center"]), rotary_radius=r["radius"] * UNITS_PER_MM,
         rotary_off=int(r["turn_off"], 16) if "turn_off" in r else None,
         jog=_units(jog["center"] + [jog["radius"]]), platter_radius=jog["platter"] * UNITS_PER_MM,

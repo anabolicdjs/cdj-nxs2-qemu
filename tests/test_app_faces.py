@@ -66,7 +66,8 @@ def test_no_two_controls_share_a_report_bit(model):
 
 # The controls with no report bit the firmware's decoder is known to give a
 # name: USB STOP is named in the key table but no decoder branch sets it, the
-# two pots and JOG ADJUST are analogue fields, and the CDJ-2000's eject lock
+# two pots are analogue levels (a knob's `level`), JOG ADJUST sends nothing,
+# and the CDJ-2000's eject lock
 # is a level whose polarity is not known.
 DARK = {"cdj2000nxs": {"USB STOP", "TOUCH/BRAKE", "RELEASE/START", "JOG ADJUST"},
         "cdj2000": {"USB STOP", "TOUCH/BRAKE", "RELEASE/START", "JOG ADJUST", "UNLOCK/LOCK"}}
@@ -349,20 +350,41 @@ def test_cdj850_jog_tracks_touch_on_the_top_plate_only(cdj850_app):
 
 def test_cdj850_vinyl_knob_turns_and_sends_its_analog_level(cdj850_app):
     deck = cdj850_app.decks[0]
-    x, y, _ = deck.level_key.circle
+    knob = deck.level_keys[0]
+    x, y, _ = knob.circle
     at_knob = (x * deck.scale, y * deck.scale)
-    before = pygame.image.tobytes(deck.level_layer[0], "RGBA")
+    before = pygame.image.tobytes(deck.level_layers[knob.name][0], "RGBA")
     deck.hover(at_knob)
     assert "Vinyl speed adjust" in cdj850_app.hover_text
     deck.down(at_knob)
     deck.drag((at_knob[0], -100))
     deck.up((at_knob[0], -100))
     assert deck.sent == ["0x18:255:0:lvl"]
-    assert pygame.image.tobytes(deck.level_layer[0], "RGBA") != before
+    assert pygame.image.tobytes(deck.level_layers[knob.name][0], "RGBA") != before
     deck.wheel(at_knob, -1)
     assert deck.sent[-1] == "0x18:247:0:lvl"
     deck.rescale(deck.scale, deck.ratio)
-    assert deck.level == 247
+    assert deck.levels[knob.name] == 247
+
+
+def test_cdj2000nxs_vinyl_knobs_each_send_their_own_byte(app):
+    deck = app.decks[0]
+    for name, off in (("TOUCH/BRAKE", 0x02), ("RELEASE/START", 0x03)):
+        x, y, _ = deck.face.key_named(name).circle
+        deck.wheel((x * deck.scale, y * deck.scale), 1)
+        assert deck.sent[-1] == "0x%02x:8:0:lvl" % off
+    assert deck.levels == {"TOUCH/BRAKE": 8, "RELEASE/START": 8}
+
+
+def test_cdj2000nxs_needle_strip_jumps_with_a_touch(app):
+    deck = app.decks[0]
+    x0, y0, x1, y1 = deck.face.needle
+    y = (y0 + y1) / 2 * deck.scale
+    deck.down((x1 * deck.scale, y))
+    deck.drag(((x0 + x1) / 2 * deck.scale, y))
+    deck.up(((x0 + x1) / 2 * deck.scale, y))
+    assert deck.sent == ["0x0c:1:0:lvl", "0x0d:141:0:lvl", "0x0c:128:0:hold",
+                         "0x0c:0:0:lvl", "0x0d:198:0:lvl", "0x0c:128:0:rel"]
 
 
 def test_cdj850_jog_display_uses_panel_state_without_a_lcd_frame(cdj850_app):

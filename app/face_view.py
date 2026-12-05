@@ -86,9 +86,11 @@ class FaceDeckView:
         self.slider = (C.WordSlider(self.send, face.slider_off, invert=face.slider_invert)
                        if face.slider_off is not None else None)
         self.grab_slider = False
-        self.level_key = next((k for k in face.keys if k.level is not None), None)
-        self.level = 0
-        self.grab_level = None
+        self.level_keys = [k for k in face.keys if k.level is not None]
+        self.levels = {k.name: 0 for k in self.level_keys}
+        self.level_layers = {}
+        self.grab_level = None          # (knob, the y it was grabbed at, its level then)
+        self.needling = False           # the mouse is down on the needle search strip
         self.double_click = C.DoubleClick()
         self.jog_decoder = (jog_fl.PanelFields(**face.jog_display) if isinstance(face.jog_display, dict)
                             else F.named(face.jog_display) if face.jog_display else None)
@@ -141,9 +143,9 @@ class FaceDeckView:
         self._draw_cap()
         img, pos = self.art.centre_sprite(False)
         self.centre = (gfx.surface(img), pos)
-        self.level_layer = None
-        if self.level_key:
-            self._draw_level()
+        self.level_layers = {}
+        for k in self.level_keys:
+            self._draw_level(k)
         self._draw_jog_display()
         self._draw_ring()
         self.warm = list(range(1, self.art.JOG_PHASES))
@@ -175,17 +177,27 @@ class FaceDeckView:
         self.dirty.append(pygame.Rect(old, self.cap_layer[0].get_size()))
         self._draw_cap()
 
-    def _draw_level(self):
-        img, pos = self.art.level_sprite(self.level_key, self.level)
-        self.level_layer = (gfx.surface(img), pos)
+    def _draw_level(self, key):
+        img, pos = self.art.level_sprite(key, self.levels[key.name])
+        self.level_layers[key.name] = (gfx.surface(img), pos)
         self.dirty.append(pygame.Rect(pos, img.size))
 
-    def _set_level(self, value):
+    def _set_level(self, key, value):
         value = min(255, max(0, round(value)))
-        if value != self.level:
-            self.level = value
-            self.send(f"0x{self.level_key.level:02x}:{value}:0:lvl")
-            self._draw_level()
+        if value != self.levels[key.name]:
+            self.levels[key.name] = value
+            self.send(f"0x{key.level:02x}:{value}:0:lvl")
+            self._draw_level(key)
+
+    def _needle(self, x, down):
+        """The finger on the needle search strip at x: its position, then the touch."""
+        n = self.face.needle_report
+        x0, _, x1, _ = self.face.needle
+        value = round(min(max((x - x0) / (x1 - x0), 0.0), 1.0) * n["max"])
+        self.send(f"0x{n['hi']:02x}:{value >> 8}:0:lvl")
+        self.send(f"0x{n['lo']:02x}:{value & 0xFF}:0:lvl")
+        if down:
+            self.send(f"0x{n['touch'][0]:02x}:{n['touch'][1]}:0:hold")
 
     def _draw_jog_display(self):
         if self.jog_display is None:
@@ -238,7 +250,7 @@ class FaceDeckView:
         s.set_clip(rect)
         s.blit(self.body, rect.topleft, area=rect)
         for sprite, pos in filter(None, (self.jog_layer, self.ring_layer, self.cap_layer, self.centre,
-                                         self.jog_display_layer, self.level_layer)):
+                                         self.jog_display_layer, *self.level_layers.values())):
             s.blit(sprite, pos)
         if self.lcd:
             s.blit(self.lcd, self.lcd_pos)
@@ -333,6 +345,12 @@ class FaceDeckView:
         cx, cy = self.face.rotary
         return math.hypot(x - cx, y - cy) <= self.face.rotary_radius
 
+    def _in_needle(self, x, y):
+        if not (self.face.needle and self.face.needle_report):
+            return False
+        x0, y0, x1, y1 = self.face.needle
+        return x0 <= x <= x1 and y0 <= y <= y1
+
     def _in_touch_screen(self, x, y):
         x0, y0, x1, y1 = self.face.lcd
         return bool(self.face.touch) and x0 <= x < x1 and y0 <= y < y1
@@ -354,11 +372,15 @@ class FaceDeckView:
             self.finger = True
             self._touch(x, y, True)
             return
+        if self._in_needle(x, y):
+            self.needling = True
+            self._needle(x, True)
+            return
         key = self._key_at(x, y)
-        if key is not None and key is self.level_key and self.double_click.hit(key, pos, time.monotonic()):
-            self._set_level(0)
-        elif key is not None and key is self.level_key:
-            self.grab_level = (y, self.level)
+        if key is not None and key in self.level_keys and self.double_click.hit(key, pos, time.monotonic()):
+            self._set_level(key, 0)
+        elif key is not None and key in self.level_keys:
+            self.grab_level = (key, y, self.levels[key.name])
         elif key and key.wired and key.latch:
             held = key.name not in self.latched
             self.latched.symmetric_difference_update({key.name})
@@ -389,9 +411,12 @@ class FaceDeckView:
         if self.grab_slider:
             self._move_cap(y)
             return
+        if self.needling:
+            self._needle(x, False)
+            return
         if self.grab_level is not None:
-            start_y, initial = self.grab_level
-            self._set_level(initial + (start_y - y) * 255 / LEVEL_DRAG_UNITS)
+            key, start_y, initial = self.grab_level
+            self._set_level(key, initial + (start_y - y) * 255 / LEVEL_DRAG_UNITS)
             return
         if self.grab_jog is not None:
             angle = _angle(x, y, self.face.jog)
@@ -419,6 +444,10 @@ class FaceDeckView:
         self.turning = self.grab_jog = None
         self.grab_slider = False
         self.grab_level = None
+        if self.needling:
+            self.needling = False
+            touch = self.face.needle_report["touch"]
+            self.send(f"0x{touch[0]:02x}:{touch[1]}:0:rel")
         key, self.down_key = self.down_key, None
         if key:
             self.send(key.datagram("rel"))
@@ -428,8 +457,9 @@ class FaceDeckView:
         """One notch: +1 up, -1 down; wheel up moves up the list, over the
         jog it nudges the platter."""
         x, y = self.units(pos)
-        if self.level_key and self.level_key.hit(x, y):
-            self._set_level(self.level + sign * LEVEL_WHEEL_STEP)
+        knob = next((k for k in self.level_keys if k.hit(x, y)), None)
+        if knob:
+            self._set_level(knob, self.levels[knob.name] + sign * LEVEL_WHEEL_STEP)
         elif self._in_jog(x, y):
             self.jog.nudge(4.0 * sign, time.monotonic())
             self._draw_jog()
@@ -439,8 +469,10 @@ class FaceDeckView:
     def hover(self, pos):
         x, y = self.units(pos)
         key = self._key_at(x, y)
-        if key is not None and key is self.level_key:
+        if key is not None and key in self.level_keys:
             text = f"{key.name.capitalize()}  ·  drag up/down or scroll to turn it"
+        elif self._in_needle(x, y):
+            text = "Needle search  ·  click or drag along the strip to jump there"
         elif key:
             parts = [key.name.capitalize()]
             if key.keycap:

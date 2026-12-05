@@ -281,6 +281,16 @@ class FaceArt(ART.Art):
             mid = (top + bottom) / 2
             p.rrect((x - 62, mid - 2.5, x - 50, mid + 2.5), 1, fill=(200, 230, 40))
 
+    def level_sprite(self, key, value):
+        """A vinyl knob's cap with its pointer at `value` (0-255) of the dial."""
+        cx, cy, r = key.circle
+        p = Painter((cx - r, cy - r, cx + r, cy + r), self.scale)
+        p.dome(cx, cy, r - 4, (20, 20, 22))
+        a = math.radians(120 + value * 300 / 255)
+        p.line([(cx, cy), (cx + (r - 4) * math.cos(a), cy + (r - 4) * math.sin(a))],
+               (235, 236, 240), 2)
+        return p.finish(), p.px
+
     def _body_key(self, p, k):
         key = self.keys[k.name]
         if k.kind in ("vinyl", "jog_adjust"):

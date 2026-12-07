@@ -462,7 +462,11 @@ static uint64_t hpi_read(void *opaque, hwaddr off, unsigned size)
     case 1:
         return s->hpia;
     default:
-        val = cdj_dsp_host_read_word(&s->host, s->hpia);
+        /* The UHPI reaches the whole memory map on the chip; the EDMA3's
+         * parameter sets are what a host reading the DMA's progress needs
+         * (local) */
+        val = s->hpia - EDMA3_BASE < EDMA3_SIZE ? cdj_edma3_read(&s->edma, s->hpia) :
+              cdj_dsp_host_read_word(&s->host, s->hpia);
         if (hpi_watch) {
             hpi_watch('R', s->hpia, val);
         }
@@ -515,6 +519,18 @@ static void hpi_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
 
         if (hpi_watch) {
             hpi_watch('W', address, val);
+        }
+        if (address - EDMA3_BASE < EDMA3_SIZE) {
+            /* The EDMA3's registers and parameter sets, as the UHPI reaches
+             * them on the chip (local) */
+            cdj_dsp_host_lock(&s->host);
+            cdj_edma3_write(&s->edma, address, val);
+            cdj_dsp_host_unlock(&s->host);
+            s->writes++;
+            if ((off >> 18) == 2) {
+                s->hpia += 4;
+            }
+            break;
         }
         /* Under the lock the store cannot be posted: it lands in order with
          * the event. */

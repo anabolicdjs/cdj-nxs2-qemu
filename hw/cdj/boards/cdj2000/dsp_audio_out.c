@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include <stdio.h>
 #include "dsp_audio_out.h"
 #include "cdj_host_audio.h"
 /*
@@ -41,8 +42,32 @@ void cdj_dsp_audio_frame(unsigned mcasp, uint32_t left, uint32_t right)
     }
 }
 
+/* CDJ_MCASP2_RAW=<file>: McASP2's words (the digital out) as raw s16le stereo (local) */
+static void mcasp2_capture(uint32_t word)
+{
+    static FILE *f;
+    static bool tried;
+    static unsigned n;
+    int16_t s16 = (int16_t)((int32_t)word >> 16);
+
+    if (!tried) {
+        const char *path = getenv("CDJ_MCASP2_RAW");
+        tried = true;
+        f = path && *path ? fopen(path, "wb") : NULL;
+    }
+    if (f) {
+        fwrite(&s16, 2, 1, f);
+        if (++n % 8192 == 0) {
+            fflush(f);
+        }
+    }
+}
+
 void cdj_dsp_audio_word(unsigned mcasp, uint32_t word)
 {
+    if (mcasp == 2) {
+        mcasp2_capture(word);
+    }
     if (!sink || mcasp != DAC_MCASP) {
         return;
     }

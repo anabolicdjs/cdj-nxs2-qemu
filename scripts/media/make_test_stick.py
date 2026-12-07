@@ -155,6 +155,13 @@ def check_spec(spec):
              "first_downbeat": _number(track, "first_downbeat", 0),
              "key": str(track.get("key", "")),
              "bitrate": bitrate}
+        fmt = track.get("format", "mp3")
+        if fmt not in ("mp3", "wav", "flac"):
+            raise SpecError("%s: format must be mp3, wav or flac, not %r" % (t["title"], fmt))
+        t["format"] = fmt
+        t["bits"] = track.get("bits", 16)
+        if t["bits"] not in (16, 24) or (t["bits"] == 24 and fmt != "flac"):
+            raise SpecError("%s: bits must be 16, or 24 for a FLAC track" % t["title"])
         if "rating" in track:
             rating = track["rating"]
             if isinstance(rating, bool) or not isinstance(rating, int) or not 0 <= rating <= 5:
@@ -219,8 +226,12 @@ def ffmpeg_argv(track, path, length=None):
     --tracks too (title, and the BPM tag collection_xml.py reads)."""
     expr = audio_expr(track)
     length = track_length(track) if length is None else length
-    codec = (["-c:a", "pcm_s16le"] if path.lower().endswith(".wav")
-             else ["-c:a", "libmp3lame", "-b:a", "%dk" % track.get("bitrate", MP3_BITRATES[-1])])
+    if path.lower().endswith(".wav"):
+        codec = ["-c:a", "pcm_s16le"]
+    elif path.lower().endswith(".flac"):
+        codec = ["-c:a", "flac", "-sample_fmt", "s32" if track.get("bits") == 24 else "s16"]
+    else:
+        codec = ["-c:a", "libmp3lame", "-b:a", "%dk" % track.get("bitrate", MP3_BITRATES[-1])]
     meta = {"title": track["title"], "artist": ARTIST, "album": ALBUM, "TBPM": "%g" % track["bpm"]}
     if track.get("key"):
         meta["TKEY"] = track["key"]
@@ -243,11 +254,11 @@ def run(argv, what):
     return True
 
 
-def file_name(number, title):
+def file_name(number, title, fmt="mp3"):
     """The track's file: numbered in spec order, with what a FAT stick or
     a path cannot hold in a name replaced."""
     safe = "".join("_" if c in '\\/:*?"<>|' or ord(c) < 32 else c for c in title).strip(" .")
-    return "%02d %s.mp3" % (number, safe or "track")
+    return "%02d %s.%s" % (number, safe or "track", fmt)
 
 
 def have_ffmpeg():
@@ -360,7 +371,7 @@ def main(argv=None):
         os.makedirs(d)
     paths = []
     for i, track in enumerate(spec["tracks"], start=1):
-        path = os.path.join(audio_dir, file_name(i, track["title"]))
+        path = os.path.join(audio_dir, file_name(i, track["title"], track.get("format", "mp3")))
         print("rendering %s (%.0f s)" % (os.path.basename(path), track_length(track)), flush=True)
         if not render_audio(track, path):
             return 1

@@ -41,17 +41,18 @@
  * more than the slack past the core's time (host_bounded_clock), and the time
  * it was held is lost to the guest as if the machine had been paused. MAIN
  * then runs no faster than the core can. With -icount a virtual-clock timer
- * holds MAIN back until the core has caught up (slack_tick). The core runs at
- * most QUANTUM_NS + CHUNK_NS ahead, so the skew either way is at most
- * MAX(slack, 1.1 ms). After geepot's fork (1642c37e).
+ * holds MAIN back until the core has caught up (slack_tick), and MAIN's reads
+ * of the host port wait for it (cdj_dsp_host_sync). The core runs at most its
+ * quantum plus a chunk ahead, 1.1 ms. The lag bound is after geepot's fork
+ * (1642c37e).
  */
 
 #define QUANTUM_NS      (1000 * 1000)
+#define SLACK_POLL_NS   (1000 * 1000)
 #define CHUNK_NS        (100 * 1000)
 #define SLICE_CYCLES    2000
 #define REACT_STEP      2000
 #define REACT_MAX       (4 * 1000 * 1000)
-#define SLACK_POLL_NS   (1000 * 1000)
 /* Stepping to a quiet point gives up after this much DSP time: 10 ms. */
 #define QUIET_STEP      16
 #define QUIET_MAX_NS    (10 * 1000 * 1000)
@@ -328,6 +329,33 @@ void cdj_dsp_host_unlock(CdjDspHost *h)
     if (had_bql) {
         bql_lock();
     }
+}
+
+/*
+ * Under -icount with a slack (TURBO), MAIN's reads of the host port wait until
+ * the core has run up to MAIN's time. Within the slack MAIN could otherwise read
+ * the core's state milliseconds stale, which the board never shows it: a pause
+ * seek landed 260 ms past its target in 6 of 400 seeks at a 2 ms slack and 20 of
+ * 400 at 20 ms, against 1 and 0 with this. The core is usually ahead already,
+ * so this costs a clock read.
+ */
+void cdj_dsp_host_sync(CdjDspHost *h)
+{
+    int64_t now;
+
+    if (!qatomic_read(&h->slack_timer) || !qatomic_read(&h->running)) {
+        return;
+    }
+    now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    if (qatomic_read(&h->dsp_ns) >= now) {
+        return;
+    }
+    qemu_mutex_lock(&h->progress_lock);
+    qemu_cond_broadcast(&h->clock_moved);
+    while (qatomic_read(&h->running) && !qatomic_read(&h->paused) && h->dsp_ns < now) {
+        qemu_cond_timedwait(&h->progress, &h->progress_lock, 10);
+    }
+    qemu_mutex_unlock(&h->progress_lock);
 }
 
 uint32_t cdj_dsp_host_read_word(CdjDspHost *h, uint32_t addr)

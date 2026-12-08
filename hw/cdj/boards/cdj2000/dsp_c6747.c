@@ -447,6 +447,8 @@ static uint64_t hpi_read(void *opaque, hwaddr off, unsigned size)
     CdjC6747 *s = opaque;
     uint32_t val;
     uint32_t address = s->hpia;
+    /* Before the guard: it may hold the core's lock, which a catching-up core needs. */
+    cdj_dsp_host_sync(&s->host);
     CDJ_DSP_HOST_EVENT_GUARD(&s->host);
 
     switch (off >> 18) {

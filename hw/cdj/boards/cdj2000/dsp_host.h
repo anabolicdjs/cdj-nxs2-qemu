@@ -191,6 +191,9 @@ void cdj_dsp_mcasp_write(DspMcasps *m, uint32_t addr, uint32_t val);
 void cdj_dsp_dump_mem(const char *dir, const char *name, const void *p,
                       size_t len);
 void cdj_dsp_count(DspAddrTable *t, uint32_t addr, uint32_t val);
+/* Under TURBO's -icount slack: before MAIN reads the host port, the core
+ * catches up with MAIN's time (dsp_host.c). */
+void cdj_dsp_host_sync(CdjDspHost *h);
 void cdj_dsp_host_report(CdjDspHost *h);
 
 #endif

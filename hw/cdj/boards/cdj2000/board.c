@@ -252,6 +252,7 @@ void sh7763_board_init(MachineState *machine, const CdjBoardDesc *desc,
      * (see above). */
     cdj2000_usbf_init(sysmem, cdj_count_irq(irq[S63_GPIO2], "USBF"));
 
+    cdj_vclock_init();
     cdj_board_load(machine);
     cdj_board_start(cpu);
 }

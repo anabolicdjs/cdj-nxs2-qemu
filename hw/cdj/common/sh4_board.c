@@ -127,6 +127,8 @@ SuperHCPU *cdj_board_init(MachineState *machine, const CdjBoardDesc *desc)
 
     cdj_board = desc;
     cpu = SUPERH_CPU(cpu_create(machine->cpu_type));
+    cdj_dram_lo = desc->dram_phys;
+    cdj_dram_hi = desc->dram_phys + desc->dram_size;
 
     cdj_board_ram(sysmem, &(CdjRamRegion) {
         .name = "cdj.dram", .phys = desc->dram_phys, .size = desc->dram_size,

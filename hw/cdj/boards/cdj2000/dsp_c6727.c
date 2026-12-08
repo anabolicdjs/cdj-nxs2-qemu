@@ -381,7 +381,7 @@ const CdjDspWires *cdj_c6727_init(MemoryRegion *sysmem, hwaddr hpi_base)
     /* The ROM loader leaves the page on internal RAM, where MAIN writes the
      * first image before the DSP has run anything of it. */
     s->cfg[CFG_HPIAMSB / 4] = IRAM_BASE >> 24;
-    cdj_dsp_host_init(&s->host, "c6727", "C6727", 300, set_command_pins, s);
+    cdj_dsp_host_init(&s->host, "c6727", "C6727", 300, 0, set_command_pins, s);
     s->host.dspint_line = DSPINT_IRQ;
     cdj_dsp_audio_arm();
     s->mcasps = (DspMcasps){ MCASP_BASE, MCASP_STRIDE };

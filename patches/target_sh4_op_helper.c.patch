@@ -1,5 +1,5 @@
 diff --git a/target/sh4/op_helper.c b/target/sh4/op_helper.c
-index 777380f..9ecb130 100644
+index 777380f..53f3a5c 100644
 --- a/target/sh4/op_helper.c
 +++ b/target/sh4/op_helper.c
 @@ -22,6 +22,11 @@
@@ -14,7 +14,7 @@ index 777380f..9ecb130 100644
  
  #ifndef CONFIG_USER_ONLY
  
-@@ -94,6 +99,59 @@ void helper_sleep(CPUSH4State *env)
+@@ -94,6 +99,78 @@ void helper_sleep(CPUSH4State *env)
      raise_exception(env, EXCP_HLT, 0);
  }
  
@@ -46,6 +46,25 @@ index 777380f..9ecb130 100644
 +}
 +
 +/*
++ * MAIN's idle task, as above, except that one pass of its diagnostics still
++ * runs every @every_ms of virtual time (0: never), so a task stack that
++ * overflows its canary is still reported.
++ */
++void helper_cdj_main_idle(CPUSH4State *env, uint32_t every_ms)
++{
++    static int64_t last_pass;
++    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++
++    /* A restored older state turns the clock back: count from there. */
++    if (every_ms && (now - last_pass >= (int64_t)every_ms * SCALE_MS
++                     || now < last_pass)) {
++        last_pass = now;
++        return;
++    }
++    helper_cdj_gui_idle(env);
++}
++
++/*
 + * CDJ_TIMED_ADD: rn + imm for every <ms> of virtual time since the last run,
 + * the remainder carried to the next one, so a per-frame animation step keeps
 + * its speed at any frame rate. The first run after a gap of over 200 ms (the
@@ -74,7 +93,7 @@ index 777380f..9ecb130 100644
  void helper_trapa(CPUSH4State *env, uint32_t tra)
  {
      env->tra = tra << 2;
-@@ -207,6 +265,10 @@ void helper_macw(CPUSH4State *env, int32_t arg0, int32_t arg1)
+@@ -207,6 +284,10 @@ void helper_macw(CPUSH4State *env, int32_t arg0, int32_t arg1)
  
  void cpu_load_fpscr(CPUSH4State *env, uint32_t val)
  {
@@ -85,7 +104,7 @@ index 777380f..9ecb130 100644
      env->fpscr = val & FPSCR_MASK;
      if ((val & FPSCR_RM_MASK) == FPSCR_RM_ZERO) {
          set_float_rounding_mode(float_round_to_zero, &env->fp_status);
-@@ -505,3 +567,1175 @@ void helper_ftrv(CPUSH4State *env, uint32_t n)
+@@ -505,3 +586,1175 @@ void helper_ftrv(CPUSH4State *env, uint32_t n)
          env->fregs[bank_vector + i] = r[i];
      }
  }

@@ -151,6 +151,14 @@ def command(lay, m, env, n=1, main=None):
     sr_seed_slot = found.sr_seed_slot()
     if sr_seed_slot is not None:
         env["CDJ_SR_SEED_SLOT"] = sr_seed_slot
+    # MAIN's idle task runs as a halt and its memcmp/strlen as host code, where
+    # this image has them; 0 turns either off.
+    if found.has("main_idle"):
+        env["CDJ_MAIN_IDLE_PC"] = nonempty(env, "CDJ_MAIN_IDLE_PC", found.native_pcs("main_idle"))
+    if env.get("CDJ_NATIVE_LIBC", "1") in ("", "1"):
+        env["CDJ_NATIVE_LIBC"] = found.native_pcs("native_memcmp", "native_strlen") or "0"
+    if m.tbfast:
+        chain.export_tbfast(env)
     if m.has_dsp_module:
         env.update(dsp_env(lay, m, env, found))
     if m.display_upd:
@@ -178,7 +186,17 @@ def command(lay, m, env, n=1, main=None):
     # The window has an absolute pointer (so the host never grabs the mouse),
     # and QEMU then hides the host cursor over it unless show-cursor is on.
     argv += ["-display", display]
-    if nonempty(env, "NOSOUND", "0") != "1":
+    # TURBO=1: MAIN's clock counts executed instructions (-icount, 4 ns each,
+    # about the SH7763's own rate) and jumps over the time MAIN sits idle, so a
+    # headless deck boots and waits several times faster than real time. The
+    # DSP is held within 2 ms of it. There is no host audio, which plays in
+    # real time; CDJ_MCASP2_RAW still records the DSP's output exactly.
+    turbo = nonempty(env, "TURBO", "0") == "1"
+    if turbo:
+        argv += ["-icount", "shift=2,sleep=off"]
+        env["CDJ_RR_IDLE_WARP"] = "1"
+        env["CDJ_C6747_SLACK_US"] = nonempty(env, "CDJ_C6747_SLACK_US", "2000")
+    if nonempty(env, "NOSOUND", "0") != "1" and not turbo:
         # The same ring, prefill and latency cap (ms) as the NXS2's rig.
         env["CDJ_DSP_AUDIO"] = nonempty(env, "CDJ_DSP_AUDIO", "1:3000:150:450")
         argv += ["-audio", nonempty(env, "AUDIODEV", default_audiodev())]
@@ -201,12 +219,14 @@ def command(lay, m, env, n=1, main=None):
 def point_dir(tmp, argv, env, media, point, left_out=()):
     """Where a deck started with (argv, env) from command() keeps a saved
     point: keyed by its QEMU, MAIN and display images, stick, DSP module,
-    MAIN_ARGS and sound device, and the knobs of command() a caller left out."""
+    MAIN_ARGS, sound device and clock, and the knobs of command() a caller left out."""
     files = [argv[0], env["MAIN_IMAGE"]] + [env[k] for k in ("CDJ_BF531_UPD", "CDJ_M16C_GUI") if k in env] + [media]
     # The sound device and the DSP module shape the machine as well.
     files += dsp_module.chain_files(env)
     audio = argv[argv.index("-audio") + 1] if "-audio" in argv else ""
-    options = env.get("MAIN_ARGS", "") + " " + audio + "".join(" -" + k for k in sorted(left_out))
+    # A save carries its clock: one made under TURBO's -icount restores only into another.
+    icount = " -icount " + argv[argv.index("-icount") + 1] if "-icount" in argv else ""
+    options = env.get("MAIN_ARGS", "") + " " + audio + icount + "".join(" -" + k for k in sorted(left_out))
     return os.path.join(snapshot.root(tmp, files, options), point)
 
 

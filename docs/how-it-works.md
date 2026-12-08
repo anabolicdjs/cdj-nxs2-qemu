@@ -131,6 +131,22 @@ of `deck_smoke.py` it restores each deck's loaded point and checks that the
 playhead moves (`deck_smoke.py --snapshot`). The first run saves the points,
 so it takes as long as `decks2`; after that a deck takes a minute and a half.
 
+### Faster than real time
+
+Most of a deck's time is the firmware waiting on its own timers: the boot
+logo, the stick being read, a load settling. On a one-window player whose
+profile names its MAIN idle loop (the CDJ-2000NXS), `TURBO=1` runs MAIN on a
+clock of its own instead of the host's: it counts executed instructions
+(`-icount`, 4 ns each, about the SH7763's own rate) and jumps straight to the
+next timer whenever MAIN sits idle, with the DSP held within 2 ms of it. The
+CDJ-2000NXS then boots about six times faster than real time and plays a track
+about 1.6 times faster, the DSP being the limit there.
+
+Nothing that keeps real time outside the machine fits with it: there is no
+host audio (`CDJ_MCASP2_RAW` still records the DSP's output sample for
+sample), and a script that drives the deck has to wait on the deck's clock,
+which `CDJ_VCLOCK_FILE=<path>` publishes in milliseconds, not on the host's.
+
 ## Repository layout
 
 | path | what it is |

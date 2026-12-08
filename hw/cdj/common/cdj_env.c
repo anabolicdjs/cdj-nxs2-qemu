@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "cdj_common.h"
+#include "qemu/timer.h"
 #ifdef __APPLE__
 #include <pthread/qos.h>
 #endif
@@ -147,4 +148,45 @@ void cdj_add_exit_report(Notifier *n)
     if (cdj_report_enabled()) {
         qemu_add_exit_notifier(n);
     }
+}
+
+/*
+ * CDJ_VCLOCK_FILE=<path>: write MAIN's virtual time in ms to a file every 50
+ * virtual ms. Under -icount the guest runs at its own pace, slower or faster
+ * than wall time, so scripts that drive the deck wait in virtual seconds.
+ */
+static QEMUTimer *cdj_vclock_timer;
+static int cdj_vclock_fd = -1;
+
+static void cdj_vclock_tick(void *opaque)
+{
+    int64_t ms = qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL);
+    char buf[24];
+    int n = snprintf(buf, sizeof(buf), "%020" PRId64 "\n", ms);
+
+    /* lseek + write rather than pwrite, which Windows lacks. The record is
+     * fixed length at offset 0. */
+    if (lseek(cdj_vclock_fd, 0, SEEK_SET) != 0
+        || write(cdj_vclock_fd, buf, n) != n) {
+        warn_report("vclock: short write");
+    }
+    timer_mod(cdj_vclock_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+              50 * SCALE_MS);
+}
+
+void cdj_vclock_init(void)
+{
+    const char *path = getenv("CDJ_VCLOCK_FILE");
+
+    if (!path || !*path) {
+        return;
+    }
+    cdj_vclock_fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (cdj_vclock_fd < 0) {
+        warn_report("vclock: cannot open %s", path);
+        return;
+    }
+    cdj_vclock_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, cdj_vclock_tick, NULL);
+    cdj_vclock_tick(NULL);
+    info_report("vclock: publishing MAIN's virtual ms to %s", path);
 }

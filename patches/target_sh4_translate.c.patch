@@ -1,5 +1,5 @@
 diff --git a/target/sh4/translate.c b/target/sh4/translate.c
-index c15c0802..a6e755ef 100644
+index c15c080..82103c7 100644
 --- a/target/sh4/translate.c
 +++ b/target/sh4/translate.c
 @@ -27,6 +27,11 @@
@@ -14,7 +14,7 @@ index c15c0802..a6e755ef 100644
  
  #define HELPER_H "helper.h"
  #include "exec/helper-info.c.inc"
-@@ -50,6 +55,19 @@ typedef struct DisasContext {
+@@ -50,6 +55,20 @@ typedef struct DisasContext {
  #ifdef CONFIG_USER_ONLY
      bool in_gusa_exclusive;
  #endif
@@ -29,12 +29,13 @@ index c15c0802..a6e755ef 100644
 +    bool cdj_xpage_ok;
 +    bool cdj_pred_ok;
 +    uint32_t cdj_pred;
++    bool cdj_slot_stop;         /* the delay slot changed SR or FPSCR */
 +    uint16_t cdj_lit_valid;
 +    uint32_t cdj_lit[16];
  } DisasContext;
  
  #if defined(CONFIG_USER_ONLY)
-@@ -64,6 +82,8 @@ typedef struct DisasContext {
+@@ -64,6 +83,8 @@ typedef struct DisasContext {
  /* We want to exit back to the cpu loop for some reason.
     Usually this is to recognize interrupts immediately.  */
  #define DISAS_STOP    DISAS_TARGET_0
@@ -43,7 +44,7 @@ index c15c0802..a6e755ef 100644
  
  /* global register indexes */
  static TCGv cpu_gregs[32];
-@@ -199,10 +219,26 @@ static void gen_read_sr(TCGv dst)
+@@ -199,10 +220,26 @@ static void gen_read_sr(TCGv dst)
      tcg_gen_or_i32(dst, cpu_sr, t0);
  }
  
@@ -71,7 +72,7 @@ index c15c0802..a6e755ef 100644
      tcg_gen_extract_i32(cpu_sr_q, src, SR_Q, 1);
      tcg_gen_extract_i32(cpu_sr_m, src, SR_M, 1);
      tcg_gen_extract_i32(cpu_sr_t, src, SR_T, 1);
-@@ -221,6 +257,211 @@ static inline void gen_save_cpu_state(DisasContext *ctx, bool save_pc)
+@@ -221,6 +258,220 @@ static inline void gen_save_cpu_state(DisasContext *ctx, bool save_pc)
      }
  }
  
@@ -95,7 +96,8 @@ index c15c0802..a6e755ef 100644
 + *                     direct jump; on MAIN MMUCR.AT is never set (the board's
 + *                     CCN model does not even pass MMUCR to env) and SDRAM is
 + *                     a fixed region, so it cannot. Guarded to SH-4, MMU off,
-+ *                     and both ends in SDRAM (phys 0x08000000-0x17FFFFFF).
++ *                     and both ends in the board's DRAM (cdj_dram_lo/hi;
++ *                     phys 0x08000000-0x17FFFFFF on the NXS2).
 + *   CDJ_TB_CALLPRED=1 for jsr/jmp @Rn whose Rn came from a literal load in the
 + *                     same TB, compare the runtime target with the literal and
 + *                     chain directly when equal; otherwise look up as before.
@@ -121,6 +123,11 @@ index c15c0802..a6e755ef 100644
 +#define CDJ_TB_FPSCR()    cdj_tb_knob("CDJ_TB_FPSCR", &cdj_knob_fpscr)
 +#define CDJ_TB_XPAGE()    cdj_tb_knob("CDJ_TB_XPAGE", &cdj_knob_xpage)
 +#define CDJ_TB_CALLPRED() cdj_tb_knob("CDJ_TB_CALLPRED", &cdj_knob_callpred)
++
++bool cdj_tb_xpage_enabled(void)
++{
++    return CDJ_TB_XPAGE();
++}
 +
 +/*
 + * CDJ_IOPROF / CDJ_IOSPLIT: mid-TB MMIO rewinds.
@@ -273,17 +280,20 @@ index c15c0802..a6e755ef 100644
 +    }
 +}
 +
++/* The board's DRAM, physical [lo, hi); the CDJ board sets it (sh4_board.c). */
++uint32_t cdj_dram_lo = 0x08000000, cdj_dram_hi = 0x18000000;
++
 +static bool cdj_in_sdram(uint32_t vaddr)
 +{
 +    uint32_t phys = vaddr & 0x1fffffff;
 +
-+    return vaddr < 0xc0000000 && phys >= 0x08000000 && phys < 0x18000000;
++    return vaddr < 0xc0000000 && phys >= cdj_dram_lo && phys < cdj_dram_hi;
 +}
 +
  static inline bool use_exit_tb(DisasContext *ctx)
  {
  #ifdef CONFIG_USER_ONLY
-@@ -230,11 +471,28 @@ static inline bool use_exit_tb(DisasContext *ctx)
+@@ -230,11 +481,36 @@ static inline bool use_exit_tb(DisasContext *ctx)
  #endif
  }
  
@@ -303,7 +313,16 @@ index c15c0802..a6e755ef 100644
 +
  static bool use_goto_tb(DisasContext *ctx, vaddr dest)
  {
-     if (use_exit_tb(ctx)) {
+-    if (use_exit_tb(ctx)) {
++    /*
++     * An instruction that changes SR or FPSCR ends its TB so that the next
++     * one is looked up under the new flags. In a delay slot the branch ends
++     * the TB instead, and a direct jump from it would keep running a target
++     * translated under the old flags (the CDJ-2000NXS's MAIN loads FPSCR in
++     * jsr delay slots: a chained call then ran its float code in the wrong
++     * precision). Look such a target up instead.
++     */
++    if (use_exit_tb(ctx) || ctx->cdj_slot_stop) {
          return false;
      }
 +    if (ctx->cdj_xpage_ok && cdj_in_sdram(dest)) {
@@ -312,7 +331,7 @@ index c15c0802..a6e755ef 100644
      return translator_use_goto_tb(&ctx->base, dest);
  }
  
-@@ -249,6 +507,7 @@ static void gen_goto_tb(DisasContext *ctx, unsigned tb_slot_idx, vaddr dest)
+@@ -249,6 +525,7 @@ static void gen_goto_tb(DisasContext *ctx, unsigned tb_slot_idx, vaddr dest)
          if (use_exit_tb(ctx)) {
              tcg_gen_exit_tb(NULL, 0);
          } else {
@@ -320,7 +339,7 @@ index c15c0802..a6e755ef 100644
              tcg_gen_lookup_and_goto_ptr();
          }
      }
-@@ -258,6 +517,22 @@ static void gen_goto_tb(DisasContext *ctx, unsigned tb_slot_idx, vaddr dest)
+@@ -258,6 +535,22 @@ static void gen_goto_tb(DisasContext *ctx, unsigned tb_slot_idx, vaddr dest)
  static void gen_jump(DisasContext * ctx)
  {
      if (ctx->delayed_pc == -1) {
@@ -343,7 +362,7 @@ index c15c0802..a6e755ef 100644
          /* Target is not statically known, it comes necessarily from a
             delayed jump as immediate jump are conditinal jumps */
          tcg_gen_mov_i32(cpu_pc, cpu_delayed_pc);
-@@ -265,6 +540,7 @@ static void gen_jump(DisasContext * ctx)
+@@ -265,6 +558,7 @@ static void gen_jump(DisasContext * ctx)
          if (use_exit_tb(ctx)) {
              tcg_gen_exit_tb(NULL, 0);
          } else {
@@ -351,7 +370,7 @@ index c15c0802..a6e755ef 100644
              tcg_gen_lookup_and_goto_ptr();
          }
          ctx->base.is_jmp = DISAS_NORETURN;
-@@ -273,6 +549,27 @@ static void gen_jump(DisasContext * ctx)
+@@ -273,6 +567,27 @@ static void gen_jump(DisasContext * ctx)
      }
  }
  
@@ -379,7 +398,7 @@ index c15c0802..a6e755ef 100644
  /* Immediate conditional jump (bt or bf) */
  static void gen_conditional_jump(DisasContext *ctx, vaddr dest,
                                   bool jump_if_true)
-@@ -395,6 +692,15 @@ static inline void gen_store_fpr64(DisasContext *ctx, TCGv_i64 t, int reg)
+@@ -395,6 +710,15 @@ static inline void gen_store_fpr64(DisasContext *ctx, TCGv_i64 t, int reg)
  
  static void _decode_opc(DisasContext * ctx)
  {
@@ -395,7 +414,7 @@ index c15c0802..a6e755ef 100644
      /* This code tries to make movcal emulation sufficiently
         accurate for Linux purposes.  This instruction writes
         memory, and prior to that, always allocates a cache line.
-@@ -441,6 +747,24 @@ static void _decode_opc(DisasContext * ctx)
+@@ -441,6 +765,24 @@ static void _decode_opc(DisasContext * ctx)
          tcg_gen_mov_i32(cpu_delayed_pc, cpu_pr);
          ctx->envflags |= TB_FLAG_DELAY_SLOT;
          ctx->delayed_pc = (uint32_t) - 1;
@@ -420,7 +439,7 @@ index c15c0802..a6e755ef 100644
          return;
      case 0x0028: /* clrmac */
          tcg_gen_movi_i32(cpu_mach, 0);
-@@ -452,6 +776,12 @@ static void _decode_opc(DisasContext * ctx)
+@@ -452,6 +794,12 @@ static void _decode_opc(DisasContext * ctx)
      case 0x0008: /* clrt */
          tcg_gen_movi_i32(cpu_sr_t, 0);
          return;
@@ -433,7 +452,7 @@ index c15c0802..a6e755ef 100644
      case 0x0038: /* ldtlb */
          CHECK_PRIVILEGED
          gen_helper_ldtlb(tcg_env);
-@@ -459,7 +789,37 @@ static void _decode_opc(DisasContext * ctx)
+@@ -459,7 +807,37 @@ static void _decode_opc(DisasContext * ctx)
      case 0x002b: /* rte */
          CHECK_PRIVILEGED
          CHECK_NOT_DELAY_SLOT
@@ -472,7 +491,7 @@ index c15c0802..a6e755ef 100644
          tcg_gen_mov_i32(cpu_delayed_pc, cpu_spc);
          ctx->envflags |= TB_FLAG_DELAY_SLOT_RTE;
          ctx->delayed_pc = (uint32_t) - 1;
-@@ -539,9 +899,23 @@ static void _decode_opc(DisasContext * ctx)
+@@ -539,9 +917,23 @@ static void _decode_opc(DisasContext * ctx)
      case 0xd000: /* mov.l @(disp,PC),Rn */
          CHECK_NOT_DELAY_SLOT
          {
@@ -497,7 +516,7 @@ index c15c0802..a6e755ef 100644
          }
          return;
      case 0x7000: /* add #imm,Rn */
-@@ -560,6 +934,248 @@ static void _decode_opc(DisasContext * ctx)
+@@ -560,6 +952,248 @@ static void _decode_opc(DisasContext * ctx)
          return;
      }
  
@@ -746,7 +765,7 @@ index c15c0802..a6e755ef 100644
      switch (ctx->opcode & 0xf00f) {
      case 0x6003: /* mov Rm,Rn */
          tcg_gen_mov_i32(REG(B11_8), REG(B7_4));
-@@ -1306,22 +1922,41 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1306,22 +1940,41 @@ static void _decode_opc(DisasContext * ctx)
          return;
      }
  
@@ -788,7 +807,7 @@ index c15c0802..a6e755ef 100644
          CHECK_PRIVILEGED
          {
              TCGv addr = tcg_temp_new();
-@@ -1339,6 +1974,7 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1339,6 +1992,7 @@ static void _decode_opc(DisasContext * ctx)
          tcg_gen_addi_i32(cpu_delayed_pc, REG(B11_8), ctx->base.pc_next + 4);
          ctx->envflags |= TB_FLAG_DELAY_SLOT;
          ctx->delayed_pc = (uint32_t) - 1;
@@ -796,7 +815,7 @@ index c15c0802..a6e755ef 100644
          return;
      case 0x0003: /* bsrf Rn */
          CHECK_NOT_DELAY_SLOT
-@@ -1346,6 +1982,7 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1346,6 +2000,7 @@ static void _decode_opc(DisasContext * ctx)
          tcg_gen_add_i32(cpu_delayed_pc, REG(B11_8), cpu_pr);
          ctx->envflags |= TB_FLAG_DELAY_SLOT;
          ctx->delayed_pc = (uint32_t) - 1;
@@ -804,7 +823,7 @@ index c15c0802..a6e755ef 100644
          return;
      case 0x4015: /* cmp/pl Rn */
          tcg_gen_setcondi_i32(TCG_COND_GT, cpu_sr_t, REG(B11_8), 0);
-@@ -1362,6 +1999,9 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1362,6 +2017,9 @@ static void _decode_opc(DisasContext * ctx)
          tcg_gen_mov_i32(cpu_delayed_pc, REG(B11_8));
          ctx->envflags |= TB_FLAG_DELAY_SLOT;
          ctx->delayed_pc = (uint32_t) - 1;
@@ -814,7 +833,7 @@ index c15c0802..a6e755ef 100644
          return;
      case 0x400b: /* jsr @Rn */
          CHECK_NOT_DELAY_SLOT
-@@ -1369,13 +2009,16 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1369,13 +2027,16 @@ static void _decode_opc(DisasContext * ctx)
          tcg_gen_mov_i32(cpu_delayed_pc, REG(B11_8));
          ctx->envflags |= TB_FLAG_DELAY_SLOT;
          ctx->delayed_pc = (uint32_t) - 1;
@@ -832,7 +851,7 @@ index c15c0802..a6e755ef 100644
              ctx->base.is_jmp = DISAS_STOP;
          }
          return;
-@@ -1386,7 +2029,7 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1386,7 +2047,7 @@ static void _decode_opc(DisasContext * ctx)
              tcg_gen_qemu_ld_i32(val, REG(B11_8), ctx->memidx,
                                  MO_TESL | MO_ALIGN);
              tcg_gen_andi_i32(val, val, 0x700083f3);
@@ -841,7 +860,7 @@ index c15c0802..a6e755ef 100644
              tcg_gen_addi_i32(REG(B11_8), REG(B11_8), 4);
              ctx->base.is_jmp = DISAS_STOP;
          }
-@@ -1449,7 +2092,7 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1449,7 +2110,7 @@ static void _decode_opc(DisasContext * ctx)
      case 0x406a: /* lds Rm,FPSCR */
          CHECK_FPU_ENABLED
          gen_helper_ld_fpscr(tcg_env, REG(B11_8));
@@ -850,7 +869,7 @@ index c15c0802..a6e755ef 100644
          return;
      case 0x4066: /* lds.l @Rm+,FPSCR */
          CHECK_FPU_ENABLED
-@@ -1459,7 +2102,7 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1459,7 +2120,7 @@ static void _decode_opc(DisasContext * ctx)
                                  MO_TESL | MO_ALIGN);
              tcg_gen_addi_i32(REG(B11_8), REG(B11_8), 4);
              gen_helper_ld_fpscr(tcg_env, addr);
@@ -859,7 +878,7 @@ index c15c0802..a6e755ef 100644
          }
          return;
      case 0x006a: /* sts FPSCR,Rn */
-@@ -1505,6 +2148,12 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1505,6 +2166,12 @@ static void _decode_opc(DisasContext * ctx)
      case 0x0029: /* movt Rn */
          tcg_gen_mov_i32(REG(B11_8), cpu_sr_t);
          return;
@@ -872,7 +891,7 @@ index c15c0802..a6e755ef 100644
      case 0x0073:
          /* MOVCO.L
           *     LDST -> T
-@@ -1611,10 +2260,10 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1611,10 +2278,10 @@ static void _decode_opc(DisasContext * ctx)
          return;
      case 0x4004: /* rotl Rn */
          tcg_gen_rotli_i32(REG(B11_8), REG(B11_8), 1);
@@ -885,7 +904,7 @@ index c15c0802..a6e755ef 100644
          tcg_gen_rotri_i32(REG(B11_8), REG(B11_8), 1);
          return;
      case 0x4000: /* shll Rn */
-@@ -1794,12 +2443,90 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1794,12 +2461,90 @@ static void _decode_opc(DisasContext * ctx)
      ctx->base.is_jmp = DISAS_NORETURN;
  }
  
@@ -976,10 +995,11 @@ index c15c0802..a6e755ef 100644
      if (old_flags & TB_FLAG_DELAY_SLOT_MASK) {
          /* go out of the delay slot */
          ctx->envflags &= ~TB_FLAG_DELAY_SLOT_MASK;
-@@ -1818,6 +2545,10 @@ static void decode_opc(DisasContext * ctx)
+@@ -1818,6 +2563,11 @@ static void decode_opc(DisasContext * ctx)
  #endif
  
          tcg_gen_movi_i32(cpu_flags, ctx->envflags);
++        ctx->cdj_slot_stop = ctx->base.is_jmp != DISAS_NEXT;
 +        if ((old_flags & TB_FLAG_DELAY_SLOT_RTE) ||
 +            (ctx->tbflags & TB_FLAG_DELAY_SLOT_MASK)) {
 +            gen_irq_recheck();
@@ -987,7 +1007,7 @@ index c15c0802..a6e755ef 100644
          if (old_flags & TB_FLAG_DELAY_SLOT_COND) {
              gen_delayed_conditional_jump(ctx);
          } else {
-@@ -2208,9 +2939,25 @@ static void sh4_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cs)
+@@ -2208,9 +2958,26 @@ static void sh4_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cs)
      ctx->delayed_pc = -1; /* use delayed pc from env pointer */
      ctx->features = cpu_env(cs)->features;
      ctx->has_movcal = (tbflags & TB_FLAG_PENDING_MOVCA);
@@ -1007,6 +1027,7 @@ index c15c0802..a6e755ef 100644
      ctx->fbank = tbflags & FPSCR_FR ? 0x10 : 0;
 +    ctx->cdj_jkind = CDJ_EXIT_UNKNOWN;
 +    ctx->cdj_pred_ok = false;
++    ctx->cdj_slot_stop = false;
 +    ctx->cdj_lit_valid = 0;
 +    ctx->cdj_xpage_ok = CDJ_TB_XPAGE()
 +        && !(ctx->features & SH_FEATURE_SH2A)
@@ -1015,12 +1036,33 @@ index c15c0802..a6e755ef 100644
  
  #ifdef CONFIG_USER_ONLY
      if (tbflags & TB_FLAG_GUSA_MASK) {
-@@ -2253,19 +3000,1045 @@ static void sh4_tr_insn_start(DisasContextBase *dcbase, CPUState *cs)
+@@ -2253,37 +3020,1167 @@ static void sh4_tr_insn_start(DisasContextBase *dcbase, CPUState *cs)
      tcg_gen_insn_start(ctx->base.pc_next, ctx->envflags, 0);
  }
  
 -static void sh4_tr_translate_insn(DisasContextBase *dcbase, CPUState *cs)
-+
+-{
+-    CPUSH4State *env = cpu_env(cs);
+-    DisasContext *ctx = container_of(dcbase, DisasContext, base);
+ 
+-#ifdef CONFIG_USER_ONLY
+-    if (unlikely(ctx->envflags & TB_FLAG_GUSA_MASK)
+-        && !ctx->in_gusa_exclusive) {
+-        /*
+-         * We're in an gUSA region, and we have not already fallen
+-         * back on using an exclusive region.  Attempt to parse the
+-         * region into a single supported atomic operation.  Failure
+-         * is handled within the parser by raising an exception to
+-         * retry using an exclusive region.
+-         *
+-         * Parsing the region in one block conflicts with plugins,
+-         * so always use exclusive mode if plugins enabled.
+-         */
+-        if (ctx->base.plugin_enabled) {
+-            gen_restart_exclusive(ctx);
+-            ctx->base.pc_next += 2;
+-        } else {
+-            decode_gusa(ctx, env);
 +/*
 + * SH-2A 32-bit instructions.
 + *
@@ -1050,9 +1092,7 @@ index c15c0802..a6e755ef 100644
 + * Returns true when the exception was emitted (the insn is done).
 + */
 +static bool gen_sh2a_32_fpu_disabled(DisasContext *ctx)
- {
--    CPUSH4State *env = cpu_env(cs);
--    DisasContext *ctx = container_of(dcbase, DisasContext, base);
++{
 +    if (!(ctx->tbflags & (1u << SR_FD))) {
 +        return false;
 +    }
@@ -1065,15 +1105,7 @@ index c15c0802..a6e755ef 100644
 +    ctx->base.is_jmp = DISAS_NORETURN;
 +    return true;
 +}
- 
--#ifdef CONFIG_USER_ONLY
--    if (unlikely(ctx->envflags & TB_FLAG_GUSA_MASK)
--        && !ctx->in_gusa_exclusive) {
--        /*
--         * We're in an gUSA region, and we have not already fallen
--         * back on using an exclusive region.  Attempt to parse the
--         * region into a single supported atomic operation.  Failure
--         * is handled within the parser by raising an exception to
++
 +static bool decode_sh2a_32(DisasContext *ctx, CPUSH4State *env)
 +{
 +    uint16_t op = ctx->opcode;
@@ -1954,13 +1986,15 @@ index c15c0802..a6e755ef 100644
 + * default: this changes when the guest's CPU runs.
 + *
 + * CDJ_MAIN_IDLE_PC=<hex>: the same for the MAIN firmware's idle task (created
-+ * at priority 31, the lowest), hooked at its loop head `jsr @r10` (0x4a0b,
-+ * 0x083B6AEA in the NXS2 image). A pass of that loop only runs diagnostics: a
-+ * self-check list, a scan of every registered task stack for its
-+ * "StackCheckArea" canary (strlen and memcmp per task, the hottest guest code
-+ * in a profile of MAIN), a toggle of PWDR bit 5 and a pass counter. None of it
-+ * readies a task unless a canary is already broken, so the loop's only real
-+ * exit is an interrupt here too.
++ * at priority 31, the lowest), hooked at its loop head, a `jsr @Rn` (`jsr @r10`
++ * at 0x083B6AEA in the NXS2 image, `jsr @r11` at 0x042855EC in the
++ * CDJ-2000NXS's 1.44). A pass of that loop only runs diagnostics: a self-check
++ * list, a scan of every registered task stack for its "StackCheckArea" canary
++ * (strlen and memcmp per task, over 97 % of the instructions MAIN runs on the
++ * CDJ-2000NXS), on the NXS2 a toggle of PWDR bit 5, and a pass counter. None
++ * of it readies a task unless a canary is already broken, so the loop's only
++ * real exit is an interrupt here too. CDJ_MAIN_IDLE_PASS_MS (default 50, 0 =
++ * never) still lets one pass run that often, so a broken canary is reported.
 + */
 +static uint32_t cdj_idle_pc(const char *knob, const char *what, uint32_t *pc)
 +{
@@ -1978,20 +2012,26 @@ index c15c0802..a6e755ef 100644
 +static bool cdj_gui_idle(DisasContext *ctx, CPUSH4State *env)
 +{
 +    static uint32_t gui_pc = 1, main_pc = 1;
++    static int main_pass_ms = -1;
 +    uint32_t pc = ctx->base.pc_next;
-+    uint16_t head;
++    uint16_t head, mask;
++    bool main;
 +
 +    if (likely(pc != cdj_idle_pc("CDJ_GUI_IDLE_PC", "gui idle", &gui_pc))) {
 +        if (likely(pc != cdj_idle_pc("CDJ_MAIN_IDLE_PC", "main idle",
 +                                     &main_pc))) {
 +            return false;
 +        }
-+        head = 0x4a0b;
++        head = 0x400b;                  /* jsr @Rn */
++        mask = 0xf0ff;
++        main = true;
 +    } else {
 +        head = 0x6212;
++        mask = 0xffff;
++        main = false;
 +    }
 +    if ((ctx->envflags & TB_FLAG_DELAY_SLOT_MASK)
-+        || translator_lduw(env, &ctx->base, pc) != head) {
++        || (translator_lduw(env, &ctx->base, pc) & mask) != head) {
 +        return false;
 +    }
 +    /*
@@ -2002,7 +2042,16 @@ index c15c0802..a6e755ef 100644
 +     */
 +    tcg_gen_movi_i32(cpu_pc, pc);
 +    translator_io_start(&ctx->base);
-+    gen_helper_cdj_gui_idle(tcg_env);
++    if (main) {
++        if (main_pass_ms < 0) {
++            const char *e = getenv("CDJ_MAIN_IDLE_PASS_MS");
++
++            main_pass_ms = (e && *e) ? atoi(e) : 50;
++        }
++        gen_helper_cdj_main_idle(tcg_env, tcg_constant_i32(main_pass_ms));
++    } else {
++        gen_helper_cdj_gui_idle(tcg_env);
++    }
 +    return true;
 +}
 +
@@ -2069,10 +2118,18 @@ index c15c0802..a6e755ef 100644
 +         * back on using an exclusive region.  Attempt to parse the
 +         * region into a single supported atomic operation.  Failure
 +         * is handled within the parser by raising an exception to
-          * retry using an exclusive region.
-          *
-          * Parsing the region in one block conflicts with plugins,
-@@ -2281,9 +4054,96 @@ static void sh4_tr_translate_insn(DisasContextBase *dcbase, CPUState *cs)
++         * retry using an exclusive region.
++         *
++         * Parsing the region in one block conflicts with plugins,
++         * so always use exclusive mode if plugins enabled.
++         */
++        if (ctx->base.plugin_enabled) {
++            gen_restart_exclusive(ctx);
++            ctx->base.pc_next += 2;
++        } else {
++            decode_gusa(ctx, env);
+         }
+         return;
      }
  #endif
  
@@ -2169,7 +2226,7 @@ index c15c0802..a6e755ef 100644
  }
  
  static void sh4_tr_tb_stop(DisasContextBase *dcbase, CPUState *cs)
-@@ -2300,8 +4160,32 @@ static void sh4_tr_tb_stop(DisasContextBase *dcbase, CPUState *cs)
+@@ -2300,8 +4197,32 @@ static void sh4_tr_tb_stop(DisasContextBase *dcbase, CPUState *cs)
      switch (ctx->base.is_jmp) {
      case DISAS_STOP:
          gen_save_cpu_state(ctx, true);

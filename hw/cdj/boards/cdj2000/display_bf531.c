@@ -434,6 +434,8 @@ static void cdj_bf531_tick(void *opaque)
     CdjBf531 *s = opaque;
     bfin_stop stop;
 
+    /* The main loop's thread, which also runs every timer of the machine. */
+    cdj_thread_prefer_fast_core();
     /* Halted under the debugger but the machine was resumed from elsewhere
      * (the monitor): the chip stays where it stopped. */
     if (s->gdb && bfin_gdb_run_request(s->gdb) == BFIN_GDB_HALT) {

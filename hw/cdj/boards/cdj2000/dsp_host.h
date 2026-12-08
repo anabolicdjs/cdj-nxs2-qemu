@@ -75,15 +75,22 @@ typedef struct CdjDspHost {
     bool paused;                /* the machine is stopped: run nothing */
     GByteArray *snap;           /* the core's image in a snapshot */
     int64_t dsp_ns;             /* the virtual time the core has run up to */
-    int64_t lag_max_ns;
+    int64_t lag_max_ns;         /* the core's worst lag behind the virtual clock */
+    int64_t lead_max_ns;        /* ... and its worst lead ahead of it */
     /* CDJ_REPORT: the lag, idle and compiled shares and the host time spent
      * running the core, every 5 s of the core's clock. */
     int64_t report_ns, report_lag_ns, report_busy_ns;
     uint64_t report_skipped, report_cycle, report_jit;
     int64_t slack_ns;           /* 0: the core may lag without bound */
-    QEMUTimer *slack_timer;
+    QEMUTimer *slack_timer;     /* -icount: the slack's enforcer */
+    /* Without -icount: the virtual clock (MAIN's time) never runs more than
+     * @slack_ns past @dsp_ns; @held_ns is how much of it was held back. */
+    bool clock_bound;
+    QemuSpin clock_lock;
+    int64_t held_ns;
     QemuMutex progress_lock;    /* @dsp_ns, for the slack timer's wait */
     QemuCond progress;
+    QemuCond clock_moved;       /* -icount: slack_tick ran, the clock moved on */
 
     /* MAIN's data writes to the core's RAM, held until the core thread's
      * next slice; see cdj_dsp_host_write_word. NULL @ram: not used. */
@@ -117,9 +124,10 @@ typedef struct CdjDspHost {
 } CdjDspHost;
 
 /* CDJ_<PREFIX>=0 turns the core off; CDJ_<PREFIX>_MHZ sets its clock;
- * CDJ_<PREFIX>_IDLE overrides the busy-wait loop the core skips. */
+ * CDJ_<PREFIX>_IDLE overrides the busy-wait loop the core skips;
+ * CDJ_<PREFIX>_SLACK_US bounds its lag (default @default_slack_us, 0 = none). */
 void cdj_dsp_host_init(CdjDspHost *h, const char *name, const char *env_prefix,
-                       unsigned default_mhz,
+                       unsigned default_mhz, unsigned default_slack_us,
                        void (*set_pins)(void *chip, unsigned bits), void *chip);
 /* A core on @bus with nothing mapped yet, recording to CDJ_C6X_RECORD when
  * that names a file (for c6xreplay) and skipping the idle loop; the chip

@@ -236,13 +236,7 @@ def rig_env(env, tag, ndecks, frames):
     # resampler then plays up to 4 % sharp; with two decks and MASTER TEMPO the
     # worst lateness went from 20-54 s to 1 s at 250. 0 = QEMU's catch-up.
     env["CDJ_ICOUNT_MAXLAG_MS"] = nonempty(env, "MAXLAG", "250")
-    # TBFAST=1 (default): seven QEMU fast paths (TB lookup, FPSCR exits,
-    # code-page store checks, getenv cache, MMIO splitting) that remove most of
-    # MAIN's emulation overhead. TBFAST=0 runs the plain QEMU paths.
-    if nonempty(env, "TBFAST", "1") == "1":
-        for k, v in (("CDJ_TB_FPSCR", "1"), ("CDJ_TB_XPAGE", "1"), ("CDJ_TB_CALLPRED", "1"), ("CDJ_SMC", "2"),
-                     ("CDJ_ENVCACHE", "1"), ("CDJ_JC_HASH", "1"), ("CDJ_IOSPLIT", "1")):
-            export_default(env, k, v)
+    chain.export_tbfast(env)
     say("[%s] icount %s  DSP thread %s  module %s  native libc %s" % (
         tag, nonempty(env, "ICOUNT", "shift=2,sleep=on,align=on"), nonempty(env, "DSPTHREAD", "2"),
         env["C66X_JIT"] or "<none: auto-JIT into %s>" % (env.get("C66X_JIT_AUTO") or "off"), env["CDJ_NATIVE_LIBC"]))

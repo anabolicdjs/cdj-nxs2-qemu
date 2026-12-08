@@ -647,5 +647,4 @@ void cdj_panel_init(void);
 void cdj_probe(MemoryRegion *sysmem, const char *name,
                       hwaddr base, hwaddr size);
 void cdj_ivtw_init(MemoryRegion *sysmem);
-void cdj_vclock_init(void);
 #endif

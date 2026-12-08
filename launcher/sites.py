@@ -29,6 +29,7 @@ OFF = (
     (("native_memcmp", "native_strlen"), "the native memcmp/strlen speed-up (the machine runs the firmware's own code: slower)"),
     (("dsp_idle",), "the DSP idle-loop skip (the DSP program is run in full: slower)"),
     (("dsp_play",), "the pause mute: a paused deck may keep sounding its last buffers"),
+    (("main_idle",), "MAIN's idle-task halt (MAIN keeps a host core busy)"),
 )
 
 # Switched off on the rig whenever MAIN is not the CDJ-2000NXS2 1.87 image

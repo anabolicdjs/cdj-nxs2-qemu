@@ -59,7 +59,8 @@ def test_an_image_without_the_sites_leaves_every_poke_out(tmp_path):
     assert not found.pinned and not found.board_image
     assert found.values == dict.fromkeys(NXS2_187)
     off = found.switched_off(model.load())
-    assert len(off) == len(sites.OFF) + len(sites.UNPINNED)
+    # All but main_idle, the CDJ-2000NXS's: the NXS2's module has no anchor for it.
+    assert len(off) == len(sites.OFF) - 1 + len(sites.UNPINNED)
     assert any("load poke" in line for line in off)
     assert found.sr_seed_slot() == "0"
 

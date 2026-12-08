@@ -181,4 +181,6 @@ void cdj_mpoke_init(void);
 
 /* Ask the host to run the calling thread on a performance core. */
 void cdj_thread_prefer_fast_core(void);
+/* CDJ_VCLOCK_FILE: publish MAIN's virtual ms to a file every 50 virtual ms. */
+void cdj_vclock_init(void);
 #endif

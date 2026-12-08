@@ -29,6 +29,8 @@
  * Unmodelled DSP bus addresses read 0; the busiest are listed at exit.
  *
  *   CDJ_C6747_MHZ=<n>       DSP clock (default 300)
+ *   CDJ_C6747_SLACK_US=<n>  the most the core may lag MAIN's clock (default
+ *                           0, no bound), see dsp_host.c
  *   CDJ_C6747=0             no core: the host port is plain memory
  *   CDJ_C6X_RECORD=<path>   record what the core receives, for c6xreplay
  *   CDJ_NXS_DSP_EVENTS=<path> append the NXS host-port JSON-lines transcript
@@ -689,7 +691,11 @@ const CdjDspWires *cdj_c6747_init(MemoryRegion *sysmem, hwaddr hpi_base)
     s->shram = cdj_dsp_ram(&s->shram_ram, "c6747.shram", SHRAM_SIZE);
     s->sdram = cdj_dsp_ram(&s->sdram_ram, "c6747.sdram", SDRAM_SIZE);
     cdj_dsp_host_events_init(&s->host, getenv("CDJ_NXS_DSP_EVENTS"));
-    cdj_dsp_host_init(&s->host, "c6747", "C6747", 300, set_command_pins, s);
+    /* No lag bound by default: the DSP works in bursts (a stretch of decoding
+     * needs more than a host core and falls 100-200 ms behind, then catches
+     * up), which the audio ring absorbs, while a bound holds MAIN's clock in
+     * every burst and the deck plays about 2.5 % slow (2 ms and 20 ms alike). */
+    cdj_dsp_host_init(&s->host, "c6747", "C6747", 300, 0, set_command_pins, s);
     cdj_dsp_audio_arm();
     s->mcasps = (DspMcasps){ MCASP_BASE, MCASP_STRIDE };
     s->host.dspint_line = DSPINT_IRQ;

@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "dsp_host.h"
 #include "system/runstate.h"
+#include "system/cpu-timers.h"
+#include "exec/icount.h"
 /*
  * The core runs on its own thread in chunks, at most one quantum ahead of
  * QEMU's virtual clock. Run on the main loop instead, a chunk of the
@@ -31,8 +33,17 @@
  * (0x1180292C), has looked.
  *
  * CDJ_<chip>_SLACK_US=n keeps the core from falling more than n microseconds
- * behind: a virtual-clock timer holds MAIN back until it has caught up. Off,
- * the core only ever lags, by minutes once a track plays.
+ * behind (0: no bound; the chip picks the default). Unbounded, the core lags
+ * by seconds whenever the host falls behind and then catches up in a burst,
+ * rendering 100 ms of audio between two MAIN requests 12-40 ms apart. Without
+ * -icount the virtual clock follows the host clock, so holding MAIN's thread
+ * back would not stop it; instead the clock itself is held: it never reads
+ * more than the slack past the core's time (host_bounded_clock), and the time
+ * it was held is lost to the guest as if the machine had been paused. MAIN
+ * then runs no faster than the core can. With -icount a virtual-clock timer
+ * holds MAIN back until the core has caught up (slack_tick). The core runs at
+ * most QUANTUM_NS + CHUNK_NS ahead, so the skew either way is at most
+ * MAX(slack, 1.1 ms). After geepot's fork (1642c37e).
  */
 
 #define QUANTUM_NS      (1000 * 1000)
@@ -128,12 +139,42 @@ static void host_apply_posted(CdjDspHost *h)
     }
 }
 
+/* The one core whose lag bounds the virtual clock (board_virtual_clock
+ * takes no argument; a machine has one DSP). */
+static CdjDspHost *bound_host;
+
+/*
+ * QEMU_CLOCK_VIRTUAL without -icount: the host-based clock less what was
+ * held, never past the core's time plus the slack. Monotonic: the cap only
+ * grows (dsp_ns does), and the clock is read and held under one lock. The
+ * held time is in a snapshot beside the host-based clock it was taken from,
+ * so a restored machine reads the time it was saved at.
+ */
+static int64_t host_bounded_clock(void)
+{
+    CdjDspHost *h = bound_host;
+    int64_t now, cap;
+
+    qemu_spin_lock(&h->clock_lock);
+    now = cpu_get_clock() - h->held_ns;
+    if (qatomic_load_acquire(&h->clock_bound) && qatomic_read(&h->running)) {
+        cap = qatomic_read(&h->dsp_ns) + h->slack_ns;
+        if (now > cap) {
+            h->held_ns += now - cap;
+            now = cap;
+        }
+    }
+    qemu_spin_unlock(&h->clock_lock);
+    return now;
+}
+
 static void *host_thread(void *opaque)
 {
     CdjDspHost *h = opaque;
     uint64_t done, run;
     int64_t t0;
 
+    cdj_thread_prefer_fast_core();
     while (qatomic_read(&h->running)) {
         int64_t virt = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 
@@ -142,7 +183,18 @@ static void *host_thread(void *opaque)
             continue;
         }
         if (h->dsp_ns >= virt + QUANTUM_NS) {
-            g_usleep(1000);
+            /* Under -icount with a slack the clock can run far faster than
+             * the host's: a fixed 1 ms nap would cap the machine at a few
+             * times real time, so wait for slack_tick to say it moved. */
+            if (qatomic_read(&h->slack_timer)) {
+                qemu_mutex_lock(&h->progress_lock);
+                if (qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + QUANTUM_NS <= h->dsp_ns) {
+                    qemu_cond_timedwait(&h->clock_moved, &h->progress_lock, 1);
+                }
+                qemu_mutex_unlock(&h->progress_lock);
+            } else {
+                g_usleep(1000);
+            }
             continue;
         }
         qemu_mutex_lock(&h->lock);
@@ -185,9 +237,11 @@ static void *host_thread(void *opaque)
         qemu_mutex_unlock(&h->lock);
         /* An idle core has waited out the rest of its slices. */
         qemu_mutex_lock(&h->progress_lock);
-        h->dsp_ns += CHUNK_NS * run / h->cycles_per_chunk;
+        qatomic_set(&h->dsp_ns, h->dsp_ns + CHUNK_NS * run / h->cycles_per_chunk);
         qemu_cond_broadcast(&h->progress);
         qemu_mutex_unlock(&h->progress_lock);
+        h->lead_max_ns = MAX(h->lead_max_ns,
+                             h->dsp_ns - qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
         if (h->dsp_ns - h->report_ns >= REPORT_NS && cdj_report_enabled()) {
             uint64_t span = h->cycles_per_chunk * ((h->dsp_ns - h->report_ns) / CHUNK_NS);
             uint64_t cycle = c66x_get_cycle(h->core), jit = c66x_jit_cycles(h->core);
@@ -231,6 +285,7 @@ static void slack_tick(void *opaque)
     int64_t need = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - h->slack_ns;
 
     qemu_mutex_lock(&h->progress_lock);
+    qemu_cond_broadcast(&h->clock_moved);
     while (qatomic_read(&h->running) && h->dsp_ns < need) {
         qemu_cond_timedwait(&h->progress, &h->progress_lock, 10);
     }
@@ -282,6 +337,9 @@ uint32_t cdj_dsp_host_read_word(CdjDspHost *h, uint32_t addr)
     bool posted = false;
     unsigned i;
 
+    /* MAIN's vCPU thread: the host port is the device it touches most. */
+    cdj_thread_prefer_fast_core();
+
     /* The newest posted write to the word wins; the core thread stores a
      * batch while it holds @posted_lock, so the RAM is never read between a
      * write leaving the list and landing. */
@@ -301,6 +359,7 @@ uint32_t cdj_dsp_host_read_word(CdjDspHost *h, uint32_t addr)
 
 bool cdj_dsp_host_write_word(CdjDspHost *h, uint32_t addr, uint32_t val)
 {
+    cdj_thread_prefer_fast_core();
     addr &= ~3u;
     if (!h->ram(h->chip, addr)) {
         return false;
@@ -488,7 +547,7 @@ static int host_pre_save(void *opaque)
 
 const VMStateDescription vmstate_cdj_dsp_host = {
     .name = "cdj-dsp-host",
-    .version_id = 1,
+    .version_id = 2,
     .minimum_version_id = 1,
     .pre_save = host_pre_save,
     .fields = (const VMStateField[]) {
@@ -496,6 +555,7 @@ const VMStateDescription vmstate_cdj_dsp_host = {
         VMSTATE_BOOL(running, CdjDspHost),
         VMSTATE_UINT32(trap_pc, CdjDspHost),
         VMSTATE_INT64(dsp_ns, CdjDspHost),
+        VMSTATE_INT64_V(held_ns, CdjDspHost, 2),
         VMSTATE_UINT32(hpic, CdjDspHost),
         VMSTATE_UINT32(command, CdjDspHost),
         VMSTATE_UINT64(commands, CdjDspHost),
@@ -527,7 +587,7 @@ static void host_write_profile(Notifier *n, void *data)
 }
 
 void cdj_dsp_host_init(CdjDspHost *h, const char *name, const char *env_prefix,
-                       unsigned default_mhz,
+                       unsigned default_mhz, unsigned default_slack_us,
                        void (*set_pins)(void *chip, unsigned bits), void *chip)
 {
     g_autofree char *on_var = g_strdup_printf("CDJ_%s", env_prefix);
@@ -547,8 +607,18 @@ void cdj_dsp_host_init(CdjDspHost *h, const char *name, const char *env_prefix,
     qemu_mutex_init(&h->progress_lock);
     qemu_mutex_init(&h->posted_lock);
     qemu_cond_init(&h->progress);
+    qemu_cond_init(&h->clock_moved);
     slack = getenv(slack_var);
-    h->slack_ns = slack ? strtoull(slack, NULL, 0) * 1000 : 0;
+    /* The default is for runs without -icount; -icount bounds only on
+     * request, as before. */
+    h->slack_ns = (slack && *slack ? strtoull(slack, NULL, 0)
+                   : icount_enabled() ? 0 : default_slack_us) * 1000;
+    qemu_spin_init(&h->clock_lock);
+    /* netsim's wall clock, when it is installed first, keeps the clock. */
+    if (h->slack_ns && !icount_enabled() && !board_virtual_clock && !bound_host) {
+        bound_host = h;
+        board_virtual_clock = host_bounded_clock;
+    }
     /* The chip's ROM boot loader raises HINT at reset to tell the host it
      * is ready; MAIN waits for that before it loads anything. */
     h->hpic = HPIC_HINT;
@@ -580,10 +650,24 @@ static void host_start_thread(CdjDspHost *h)
 {
     qemu_thread_create(&h->thread, h->name, host_thread, h,
                        QEMU_THREAD_DETACHED);
-    if (h->slack_ns) {
-        h->slack_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, slack_tick, h);
-        timer_mod(h->slack_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)
-                                  + SLACK_POLL_NS);
+    if (h->slack_ns && !icount_enabled()) {
+        if (bound_host == h && board_virtual_clock == host_bounded_clock) {
+            qatomic_store_release(&h->clock_bound, true);
+            if (cdj_report_enabled()) {
+                info_report("%s: the virtual clock is held within %" PRId64
+                            " us of the core", h->name, h->slack_ns / 1000);
+            }
+        } else {
+            warn_report("%s: another board clock is installed: the core's "
+                        "lag is not bounded", h->name);
+        }
+    } else if (h->slack_ns) {
+        /* A restore into a running machine starts the thread again; the
+         * timer it already has carries on. */
+        QEMUTimer *t = h->slack_timer ?: timer_new_ns(QEMU_CLOCK_VIRTUAL, slack_tick, h);
+
+        timer_mod(t, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + SLACK_POLL_NS);
+        qatomic_set(&h->slack_timer, t);
         if (cdj_report_enabled()) {
             info_report("%s: core kept within %" PRId64 " us of the virtual "
                         "clock", h->name, h->slack_ns / 1000);
@@ -595,8 +679,9 @@ void cdj_dsp_host_run(CdjDspHost *h, uint32_t entry)
 {
     c66x_reset(h->core, entry);
     cdj_dsp_host_event(h, "dsp_start", 0, entry, 0, 0);
-    h->running = true;
+    /* The clock's cap needs the core's time before the core runs. */
     h->dsp_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    h->running = true;
     h->report_ns = h->dsp_ns;
     if (cdj_report_enabled()) {
         info_report("%s: started at 0x%08x", h->name, entry);
@@ -728,8 +813,10 @@ void cdj_dsp_host_report(CdjDspHost *h)
     info_report("%s: %" PRIu64 " commands from MAIN, %" PRIu64
                 " HINT edges, HPIC 0x%08x, %" PRIu64 " cycles run to answer",
                 h->name, h->commands, h->hint_edges, h->hpic, h->react_cycles);
-    info_report("%s: at most %" PRId64 " ms behind the virtual clock",
-                h->name, h->lag_max_ns / SCALE_MS);
+    info_report("%s: at most %" PRId64 " ms behind the virtual clock and %"
+                PRId64 " ms ahead of it; the clock held %" PRId64 " ms",
+                h->name, h->lag_max_ns / SCALE_MS, h->lead_max_ns / SCALE_MS,
+                h->held_ns / SCALE_MS);
     info_report("%s: MAIN waited %" PRId64 " ms for the core over %" PRIu64
                 " host-port accesses", h->name, h->host_wait_ns / SCALE_MS,
                 h->host_locks);

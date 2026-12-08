@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """What the CDJ-2000NXS's mods share: the shape of its MAIN image (v1.44)."""
 from dsppatch import DspLoop
-from sigpatch import ImageProfile
+from sigpatch import Anchor, ImageProfile
 
 from players import cdj2000nxs2
 
@@ -11,10 +11,15 @@ MAIN_PROFILE = ImageProfile(
     ram_base=None, ram_end=None, byteorder='<')
 
 # The RTOS keeps SR in the same routine as on the CDJ-2000NXS2, and the
-# firmware stores its own MAC with the same routine, so the NXS2's anchors find
-# this image's slot and MAC buffer (launcher/sites.py).
+# firmware stores its own MAC and has its memcmp and strlen in the same
+# routines, so the NXS2's anchors find them in this image (launcher/sites.py).
 LAUNCHER = dict(sr_save_slot=cdj2000nxs2.LAUNCHER['sr_save_slot'],
-                own_mac=cdj2000nxs2.LAUNCHER['own_mac'])
+                own_mac=cdj2000nxs2.LAUNCHER['own_mac'],
+                native_memcmp=cdj2000nxs2.LAUNCHER['native_memcmp'],
+                native_strlen=cdj2000nxs2.LAUNCHER['native_strlen'],
+                # The idle task's loop head, jsr @r11 to its self-check list.
+                main_idle=Anchor(sig=[0xED00, 0xDB13, 0xDC13, 0xEA0A, 0xDE0A, 0xD913, 0x4B0B, 0x7D01, 0x016A,
+                                      0x21E9, 0x4C0B], index=6, literal=False))   # 0x042855EC
 
 # The DSP program MAIN copies to the C6747's SDRAM at 0xC0000000, found by its
 # first words, and in it the 36-cycle main loop that polls a flag the interrupt

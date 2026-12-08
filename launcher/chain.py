@@ -37,6 +37,19 @@ def export_default(env, name, default):
     env[name] = nonempty(env, name, default)
 
 
+# Seven QEMU fast paths (TB lookup, FPSCR exits, code-page store checks, getenv
+# cache, MMIO splitting) that remove most of MAIN's emulation overhead without
+# moving a TB boundary. TBFAST=0 runs the plain QEMU paths.
+TBFAST = (("CDJ_TB_FPSCR", "1"), ("CDJ_TB_XPAGE", "1"), ("CDJ_TB_CALLPRED", "1"), ("CDJ_SMC", "2"),
+          ("CDJ_ENVCACHE", "1"), ("CDJ_JC_HASH", "1"), ("CDJ_IOSPLIT", "1"))
+
+
+def export_tbfast(env):
+    if nonempty(env, "TBFAST", "1") == "1":
+        for k, v in TBFAST:
+            export_default(env, k, v)
+
+
 def append_mpoke(env, spec):
     env["CDJ_MPOKE"] = env["CDJ_MPOKE"] + "," + spec if env.get("CDJ_MPOKE") else spec
 

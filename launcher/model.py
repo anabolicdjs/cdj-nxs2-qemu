@@ -169,6 +169,7 @@ class Model:
         self.dsp_idle_knob = values.get("MODEL_DSP_IDLE_KNOB", "")
         self.dsp_isr_fast = values.get("MODEL_DSP_ISR_FAST", "")
         self.dsp_mhz = values.get("MODEL_DSP_MHZ", "")
+        self.tbfast = values.get("MODEL_TBFAST") == "1"
         self.dsp_gen_args = values.get("MODEL_DSP_GEN_ARGS", "")
         self.idle_s = values.get("MODEL_IDLE_S", "")
         self.load_steps = values.get("MODEL_LOAD_STEPS", "")

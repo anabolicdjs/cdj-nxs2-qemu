@@ -208,6 +208,16 @@ def test_ffmpeg_argv_encodes_at_the_specs_bitrate_and_320_by_default():
     assert rate({"bitrate": 128, "tracks": [_track()]}) == "128k"
 
 
+def test_a_track_renders_at_its_sample_rate_and_44100_by_default():
+    def rate(**kw):
+        argv = mts.ffmpeg_argv(mts.check_spec({"tracks": [_track(**kw)]})["tracks"][0], "/x/a.wav")
+        return argv[argv.index("-i") + 1].split(":s=")[1].split(":")[0]
+    assert rate() == "44100"
+    assert rate(rate=48000) == "48000"
+    with pytest.raises(mts.SpecError):
+        mts.check_spec({"tracks": [_track(rate=96000)]})
+
+
 def test_the_bitrate_option_overrides_the_spec_and_a_bad_one_is_refused(tmp_path, monkeypatch, capsys):
     fake, record = _fake_baken(tmp_path)
     rendered = []

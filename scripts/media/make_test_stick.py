@@ -45,6 +45,7 @@ A, B, ... in list order (at most 8). key is rekordbox's Tonality ("Am",
 constant rate in kbit/s (default 320; one of LAME's: 32, 40, 48, 56, 64, 80,
 96, 112, 128, 160, 192, 224, 256 or 320), and --bitrate overrides it. A
 lower rate makes a smaller stick: 128 takes 40% of the space of 320.
+rate is the track's sample rate, 44100 (default) or 48000.
 
 Result: <out>/audio/ (the tracks), <out>/collection.xml, <out>/device/ (the
 export), <out>/summary.txt (every bar and cue position in seconds) and the
@@ -159,6 +160,9 @@ def check_spec(spec):
         if fmt not in ("mp3", "wav", "flac"):
             raise SpecError("%s: format must be mp3, wav or flac, not %r" % (t["title"], fmt))
         t["format"] = fmt
+        t["rate"] = track.get("rate", RATE)
+        if t["rate"] not in (44100, 48000):
+            raise SpecError("%s: rate must be 44100 or 48000, not %r" % (t["title"], t["rate"]))
         t["bits"] = track.get("bits", 16)
         if t["bits"] not in (16, 24) or (t["bits"] == 24 and fmt != "flac"):
             raise SpecError("%s: bits must be 16, or 24 for a FLAC track" % t["title"])
@@ -173,7 +177,7 @@ def check_spec(spec):
             raise SpecError("%s: bars must be a whole number from 1 up, not %r" % (t["title"], bars))
         t["bars"] = bars
         if "tone" in track:
-            t["tone"] = _number(track, "tone", 20, RATE / 2)
+            t["tone"] = _number(track, "tone", 20, t["rate"] / 2)
         for kind in ("memory_cues", "hot_cues"):
             entries = track.get(kind, [])
             if not isinstance(entries, list):
@@ -236,7 +240,7 @@ def ffmpeg_argv(track, path, length=None):
     if track.get("key"):
         meta["TKEY"] = track["key"]
     argv = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi",
-            "-i", "aevalsrc=exprs='%s|%s':s=%d:d=%.3f" % (expr, expr, RATE, length)] + codec
+            "-i", "aevalsrc=exprs='%s|%s':s=%d:d=%.3f" % (expr, expr, track.get("rate", RATE), length)] + codec
     for k, v in meta.items():
         argv += ["-metadata", "%s=%s" % (k, v)]
     return argv + [path]
@@ -275,7 +279,8 @@ def collection(spec, paths):
     for i, (track, path) in enumerate(zip(spec["tracks"], paths), start=1):
         tags = {"title": track["title"], "artist": ARTIST, "album": ALBUM, "genre": "Test",
                 "bpm": track["bpm"], "duration": int(track_length(track)),
-                "bitrate": track["bitrate"] if path.lower().endswith(".mp3") else 1411, "sample_rate": RATE}
+                "bitrate": track["bitrate"] if path.lower().endswith(".mp3") else track["rate"] * 32 // 1000,
+                "sample_rate": track["rate"]}
         entries.append(collection_xml.track_xml(
             i, path, tags, None, [], tempo=(track["bpm"], track["first_downbeat"]),
             key=track["key"], marks=marks(track), rating=track.get("rating")))

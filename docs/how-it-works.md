@@ -143,9 +143,12 @@ CDJ-2000NXS then boots about six times faster than real time and plays a track
 about 1.6 times faster, the DSP being the limit there.
 
 Nothing that keeps real time outside the machine fits with it: there is no
-host audio (`CDJ_MCASP2_RAW` still records the DSP's output sample for
-sample), and a script that drives the deck has to wait on the deck's clock,
+host audio, and a script that drives the deck has to wait on the deck's clock,
 which `CDJ_VCLOCK_FILE=<path>` publishes in milliseconds, not on the host's.
+The sound still comes out sample for sample in a file: `CDJ_DSP_WAV=<file>`
+writes every frame the DSP sends the DAC as a 16-bit stereo WAV, flushed as it
+goes so a reader can take the tail while the deck runs, and
+`CDJ_MCASP2_RAW=<file>` writes the digital out as raw samples.
 
 ## Repository layout
 
@@ -171,7 +174,7 @@ which `CDJ_VCLOCK_FILE=<path>` publishes in milliseconds, not on the host's.
 | `scripts/run/` | the run chain behind the launchers, the panel and monitor sockets, the controller relay and the run reports |
 | `scripts/net/` | the Pro DJ Link segment: DHCP server, capture, capture scorer, `tempo_master.py` (a tempo master player the decks can sync to), and `tap_setup.ps1` for the [TAP adapter](pro-dj-link.md#rekordbox-ableton) |
 | `scripts/ghidra/` | Ghidra annotations of the CDJ-850 and CDJ-350 firmware and the script that applies them to your own imports ([guide](../scripts/ghidra/README.md)) |
-| `scripts/debug/` | the display processor's debugging aids: `bfin_trace.py` reads `CDJ_BF531_TRACE` tracepoint files, `gui_dump.py` dumps a GUI runtime's state over the `CDJ_BF531_GDB` debugger |
+| `scripts/debug/` | the display processor's debugging aids: `bfin_trace.py` reads `CDJ_BF531_TRACE` tracepoint files, `gui_dump.py` dumps a GUI runtime's state over the `CDJ_BF531_GDB` debugger; `CDJ_BF531_DMA_LOG=1` logs every DMA start of the display processor, some 35 a second, which is off otherwise |
 | `midi/` | the MIDI controller bridge, controller profiles, mappings and the learn tool |
 | `app/` | the [virtual deck app](using-the-deck.md#virtual-deck): the drawn player around the emulated screen |
 | `tests/`, `scripts/test/` | the offline unit tests (`python -m pytest tests -n auto`, no firmware needed) and the quick check: `scripts/test/quick.sh` runs them beside a replay of DSP recordings and a headless boot of each deck to its first stable screen (`deck_smoke.py`), in a couple of minutes; `mod_check.py` compares a modified MAIN image's screens with stock |

@@ -129,6 +129,9 @@ position, the cue mark, VINYL, jog touch and the audio memory status. Keys whose
 the firmware but not yet tried on a running deck carry a small amber ring;
 keys with no known report bit (BANK, QUANTIZE, TRACK FILTER, SHORT
 CUT, the vinyl speed knobs, the needle strip) are drawn but do nothing.
+On the CDJ-2000NXS the two vinyl speed knobs and the needle strip work: drag
+a knob up or down, or turn the wheel over it, and click or drag along the
+strip to jump there.
 Hovering a control says which is which in the status line.
 
 </details>

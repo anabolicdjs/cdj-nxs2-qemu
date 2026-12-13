@@ -28,6 +28,42 @@ How far each player runs is in the [status table](#supported-players), and
 [Platforms](docs/platforms.md) explains how each family of players is built and
 emulated. The CDJ-2000NXS2 is the default.
 
+## This fork
+
+This is a fork of
+[Stijn-Jacobs/cdj-nxs2-qemu](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu), a
+small set of commits on top of its `development` branch. The emulator is the
+work of Stijn Jacobs and its contributors, and so is the rest of this README.
+The licence is upstream's, GPL-2.0-or-later.
+
+The fork exists for Infinity, open source custom firmware for the CDJ-2000NXS
+([anabolicdjs.github.io](https://anabolicdjs.github.io/)). Infinity's test
+harness runs its builds on the emulated CDJ-2000NXS, headless. The fork adds
+what that takes, none of which upstream's `development` has yet:
+
+- `TURBO=1` runs the CDJ-2000NXS faster than real time: MAIN gets a clock of
+  its own that skips the time the firmware sits idle, with the DSP held close
+  to it, and `CDJ_VCLOCK_FILE` publishes that clock to the scripts that drive
+  the deck. The deck boots about six times faster than real time and plays
+  about 1.6 times faster
+  ([Faster than real time](docs/how-it-works.md#faster-than-real-time)).
+- `CDJ_DSP_WAV=<file>` writes every frame the older decks' DSP sends the DAC to
+  a WAV file in the machine's own time, so it works under `TURBO` too.
+  `CDJ_MCASP2_RAW=<file>` records the CDJ-2000NXS's digital out.
+- The CDJ-2000NXS's DSP module covers MASTER TEMPO: the play it is built from
+  turns it on, and a second pass compiles what that play still interprets.
+- `scripts/media/make_test_stick.py` renders FLAC tracks (16 or 24 bits) beside
+  MP3 and WAV, at 44.1 or 48 kHz.
+- The DHCP server gives each deck on a Pro DJ Link segment a fixed address, so
+  two decks restored from saved points never share one.
+- The [virtual deck](docs/using-the-deck.md#virtual-deck) has the
+  CDJ-2000NXS's two vinyl speed knobs and its needle search strip.
+- The Blackfin display's DMA starts are logged only with `CDJ_BF531_DMA_LOG=1`,
+  which keeps the log of a long run small.
+
+The quick start below clones upstream. For Infinity's tests, clone this
+repository instead; the steps are the same.
+
 ## Features
 
 | | |

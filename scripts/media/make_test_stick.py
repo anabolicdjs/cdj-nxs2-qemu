@@ -45,7 +45,9 @@ A, B, ... in list order (at most 8). key is rekordbox's Tonality ("Am",
 constant rate in kbit/s (default 320; one of LAME's: 32, 40, 48, 56, 64, 80,
 96, 112, 128, 160, 192, 224, 256 or 320), and --bitrate overrides it. A
 lower rate makes a smaller stick: 128 takes 40% of the space of 320.
-rate is the track's sample rate, 44100 (default) or 48000.
+format is the track's file type: "mp3" (default), "wav" or "flac". bits is 16
+(default), or 24 for a FLAC track. rate is the track's sample rate, 44100
+(default) or 48000.
 
 Result: <out>/audio/ (the tracks), <out>/collection.xml, <out>/device/ (the
 export), <out>/summary.txt (every bar and cue position in seconds) and the
@@ -57,8 +59,8 @@ An --out folder that is not empty and holds no collection.xml or summary.txt
 of an earlier run is refused, since its audio/ and device/ are replaced;
 --force uses it anyway.
 
-The tracks are MP3, and LAME puts about 25 ms of padding before the first
-sample: a deck that does not skip it plays the whole grid that much late.
+LAME puts about 25 ms of padding before the first sample of an MP3 track: a
+deck that does not skip it plays the whole grid that much late.
 
 Needs ffmpeg with libmp3lame, pyfatfs in this Python (requirements.txt), and
 baken: --baken, else the copy ./setup.sh fetched into tools/baken/ or one on

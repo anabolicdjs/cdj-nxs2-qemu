@@ -61,8 +61,16 @@ what that takes, none of which upstream's `development` has yet:
 - The Blackfin display's DMA starts are logged only with `CDJ_BF531_DMA_LOG=1`,
   which keeps the log of a long run small.
 
-The quick start below clones upstream. For Infinity's tests, clone this
-repository instead; the steps are the same.
+These commits are on the branch `infinity`, the one a clone starts on. `main`
+is upstream's.
+
+Infinity's `setup.sh` fetches and builds this fork by itself. By hand, the
+steps are those of the quick start below, with this clone instead of
+upstream's:
+
+```sh
+git clone https://github.com/anabolicdjs/cdj-nxs2-qemu.git
+```
 
 ## Features
 

@@ -9,7 +9,7 @@ bridge. Ctrl-C stops everything.
                                  an older one, or a Linux player: see models/);
                                  setup.sh stores the one you chose in cdj.conf
          ./start.sh --app       start with the virtual deck app as the window
-                                 (every player that has a face in app/faces/; a player
+                                 (every player that has a face in players/; a player
                                  without one keeps its plain window)
          ./start.sh --web [lan] serve the deck as a web page as well: on this
                                  PC only, or with "lan" on its LAN address with
@@ -24,7 +24,8 @@ bridge. Ctrl-C stops everything.
          ./start.sh stop        stop the running players from another shell
          ./start.sh --dry-run   show what would be started
   env:   every knob of scripts/run/rig.sh still works (AUDIODEV=, NOSOUND=1,
-         GUI_DISPLAY=, PRIO=, TBFAST=0, ...).
+         GUI_DISPLAY=, PRIO=, TBFAST=0, ...). CDJ_MCU=0 starts an XDJ-AZ
+         without its deck microcontrollers' own firmware.
 """
 
 import glob
@@ -181,11 +182,15 @@ def _ensure_net_backend(lay, player, env, dry):
     """--net puts the player behind QEMU's 'user' (slirp) NAT. A vm QEMU built
     before libslirp was required has no such backend; rebuild it (./build.sh vm)
     and re-check. False when it is still missing (libslirp absent)."""
-    if lay.packaged or dry:
+    if dry:
         return True
     qemu = vm.qemu_binary(lay, player.guest_arch, env)
     if qemu and _net_backend_ok(qemu):
         return True
+    if lay.packaged:
+        chain.err("--net does not work in this package: its QEMU was built without libslirp (MSYS2 has none for "
+                  "Windows); start without --net")
+        return False
     say("the virtual machine's QEMU has no 'user' network backend, which --net needs; rebuilding it")
     if subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh")), "vm"],
                       env=env).returncode != 0:

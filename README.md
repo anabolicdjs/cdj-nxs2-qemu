@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="docs/img/hero-lineup.png"><img src="docs/img/hero-animated.webp" alt="CDJ &amp; XDJ Emulator. Original firmware. Emulated hardware. Two emulated CDJ-2000NXS2s play in SYNC over Pro DJ Link, waveforms scrolling and time counting down, above every player the emulator runs, grouped by platform and marked supported or experimental" width="100%"></a>
+<a href="docs/img/hero-lineup.png"><img src="docs/img/hero-animated.webp" alt="CDJ &amp; XDJ Emulator. Original firmware. Emulated hardware. A CDJ-2000NXS2 and a CDJ-3000X play on one Pro DJ Link network, waveforms scrolling and time counting down, above every player the emulator runs, grouped by platform and marked supported or experimental" width="100%"></a>
 
 [![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](LICENSE)
 [![Platform: Windows | Linux | macOS](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#quick-start)
@@ -120,7 +120,9 @@ git clone https://github.com/anabolicdjs/cdj-nxs2-qemu.git
 
 | CDJ players | family | firmware | state |
 |---|---|---|---|
+| **CDJ-1500X** | [RK3566](docs/platforms.md#rk3399-family) | 1.10 | 🧪 Experimental |
 | **CDJ-3000X** | [RK3399](docs/platforms.md#rk3399-family) | 1.83 | 🧪 Experimental |
+| **CDJ-3000** | [RK3399](docs/platforms.md#rk3399-family) | 3.64 | 🧪 Experimental |
 | **CDJ-2000NXS2** | [SH7724](docs/platforms.md#sh7724-family) | 1.87 | ✅ Supported, the default |
 | **CDJ-900NXS** | [SH7724](docs/platforms.md#sh7724-family) | 1.31 | ✅ Supported |
 | **CDJ-2000NXS** | [SH7763](docs/platforms.md#sh7763-family) | 1.44 | ✅ Supported |
@@ -138,6 +140,7 @@ git clone https://github.com/anabolicdjs/cdj-nxs2-qemu.git
 | All-in-one systems | family | firmware | state |
 |---|---|---|---|
 | **XDJ-AZ** | [RK3399](docs/platforms.md#rk3399-family) | 2.00 | 🧪 Experimental |
+| **OPUS-QUAD** | [RK3399](docs/platforms.md#rk3399-family) | 1.32 | 🧪 Experimental |
 | **XDJ-RX3** | [i.MX6](docs/platforms.md#imx6-family) | 1.20 | 🧪 Experimental |
 | **XDJ-XZ** | [i.MX6](docs/platforms.md#imx6-family) | 1.26 | 🧪 Experimental |
 | **XDJ-RR** | [i.MX6](docs/platforms.md#imx6-family) | 1.08 | 🧪 Experimental |
@@ -146,12 +149,12 @@ git clone https://github.com/anabolicdjs/cdj-nxs2-qemu.git
 | **DJS-1000** | [i.MX6](docs/platforms.md#imx6-family) | 1.22 | 🧪 Experimental |
 
 Every player plays from USB with sound, and its transport, tempo and jog work;
-the XDJ-RR and XDJ-RX2 do not hold real time yet. Two CDJ-3000Xs load
-tracks from each other's USB over Pro DJ Link; the XDJ-AZ and XDJ-XZ join it
-but share no tracks yet, the
-other all-in-one systems have no Pro DJ Link yet,
-and the XDJ-RR, XDJ-RX2 and XDJ-RX start a track as soon as it loads. The
-feature matrix below has the rest, player by player.
+the XDJ-RR, XDJ-RX2 and XDJ-RX fall behind on a busy computer. The CDJ-1500X and
+OPUS-QUAD are the newest here: they load and play, and the OPUS-QUAD plays its
+decks 1 and 2 only. These two and the DJS-1000 have no virtual deck yet. Two CDJ-3000Xs load
+tracks from each other's USB over Pro DJ Link, and a CDJ-2000NXS2 plays from
+an XDJ-XZ's; the XDJ-AZ joins the link but shares no tracks yet. The feature
+matrix below has the rest, player by player.
 
 <!-- feature-matrix:start -->
 <details>
@@ -159,58 +162,42 @@ feature matrix below has the rest, player by player.
 
 ✅ works, measured &nbsp; ⚠️ partly, see the note &nbsp; ❌ does not work &nbsp; ➖ the player does not have it &nbsp; · not tested yet
 
-| | CDJ-3000X | CDJ-2000NXS2 | CDJ-900NXS | CDJ-2000NXS | CDJ-850 | CDJ-350 | CDJ-900 | CDJ-2000 | DJS-1000 | XDJ-1000MK2 | XDJ-700 | XDJ-1000 | XDJ-AZ | XDJ-RX3 | XDJ-XZ | XDJ-RR | XDJ-RX2 | XDJ-RX |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| **Media** | | | | | | | | | | | | | | | | | | |
-| USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Playback** | | | | | | | | | | | | | | | | | | |
-| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>2</sup> | ⚠️<sup>3</sup> | ⚠️<sup>4</sup> |
-| **Display** | | | | | | | | | | | | | | | | | | |
-| Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ➖<sup>5</sup> | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Transport** | | | | | | | | | | | | | | | | | | |
-| PLAY / pause | ⚠️<sup>6</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>7</sup> |
-| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Tempo** | | | | | | | | | | | | | | | | | | |
-| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| MASTER TEMPO | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Jog** | | | | | | | | | | | | | | | | | | |
-| Pitch bend | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>8</sup> | ⚠️<sup>9</sup> | ✅ | ✅ | ✅ |
-| Vinyl / scratch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Needle search | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖<sup>10</sup> | ✅ | ➖ |
-| **Performance** | | | | | | | | | | | | | | | | | | |
-| Hot cues | ✅ | ✅ | ➖ | · | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Loops | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Beat jump | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ |
-| Slip | ✅ | ✅ | · | ✅ | ➖ | ➖ | · | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Interface** | | | | | | | | | | | | | | | | | | |
-| Touch screen | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖<sup>11</sup> | ✅ | ➖ |
-| **Pro DJ Link** | | | | | | | | | | | | | | | | | | |
-| Link with other players | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ⚠️<sup>12</sup> | ❌<sup>13</sup> | ⚠️<sup>14</sup> | ❌<sup>13</sup> | ❌<sup>13</sup> | ❌<sup>13</sup> |
-| **Jog** | | | | | | | | | | | | | | | | | | |
-| On-jog display | ✅ | ✅ | ✅ | ✅ | ✅ | ➖<sup>15</sup> | ✅ | ✅ | ➖ | ✅ | ➖<sup>15</sup> | ✅ | ⚠️<sup>16</sup> | ⚠️<sup>17</sup> | ❌<sup>18</sup> | ➖ | ✅ | ✅ |
+| | CDJ-1500X | CDJ-3000X | CDJ-3000 | CDJ-2000NXS2 | CDJ-900NXS | CDJ-2000NXS | CDJ-850 | CDJ-350 | CDJ-900 | CDJ-2000 | DJS-1000 | XDJ-1000MK2 | XDJ-700 | XDJ-1000 | XDJ-AZ | OPUS-QUAD | XDJ-RX3 | XDJ-XZ | XDJ-RR | XDJ-RX2 | XDJ-RX |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **Media** | | | | | | | | | | | | | | | | | | | | | |
+| USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Playback** | | | | | | | | | | | | | | | | | | | | | |
+| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Real time | · | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> |
+| **Display** | | | | | | | | | | | | | | | | | | | | | |
+| Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Tempo and BPM readout | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Transport** | | | | | | | | | | | | | | | | | | | | | |
+| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Tempo** | | | | | | | | | | | | | | | | | | | | | |
+| Tempo fader | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| MASTER TEMPO | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Jog** | | | | | | | | | | | | | | | | | | | | | |
+| Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Needle search | · | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ➖ |
+| On-jog display | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ➖ | ✅ | ➖ | ✅ | ✅ | · | ⚠️<sup>3</sup> | ✅ | ➖ | ✅ | ✅ |
+| **Performance** | | | | | | | | | | | | | | | | | | | | | |
+| Hot cues | · | ✅ | ✅ | ✅ | ➖ | · | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Loops | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Beat jump | · | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ➖ |
+| Slip | · | ✅ | ✅ | ✅ | · | ✅ | ➖ | ➖ | · | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Interface** | | | | | | | | | | | | | | | | | | | | | |
+| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ |
+| **Pro DJ Link** | | | | | | | | | | | | | | | | | | | | | |
+| Link with other players | · | ✅ | · | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ⚠️<sup>4</sup> | · | ➖ | ⚠️<sup>5</sup> | ➖ | ➖ | ➖ |
 
-Firmware: CDJ-3000X 1.83, CDJ-2000NXS2 1.87, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-850 1.13, CDJ-350 1.14, CDJ-900 4.32, CDJ-2000 4.33, DJS-1000 1.22, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, XDJ-AZ 2.00, XDJ-RX3 1.20, XDJ-XZ 1.26, XDJ-RR 1.08, XDJ-RX2 1.43, XDJ-RX 2.21.
-
-1. real D810 runs EXACT with module + pollskip, ~7x short of real time on a loaded host
-2. 0.97-1.01x on a host at load 5-7, 0.75-0.95x at load 10
-3. 0.97x on the no-PAN kernel (N=1, load 6-9); 0.6-0.7x on the PAN-on kernel
-4. deck 1 1.00x, deck 2 0.71-0.92x at host load 11-18
-5. Shows a playing-address bar, not a waveform.
-6. a pause in CDJ jog mode repeats the last 173 ms; silent on the real unit
-7. A track starts playing as it loads.
-8. bends both ways on the VM; the app drives the direction bit inverted
-9. +0.26/-0.24 s per 10 s bend, N=1 scored
-10. the XDJ-RR has no touch screen or strip to search with
-11. the XDJ-RR has no touch screen
-12. Takes a player number on the Pro DJ Link network but sends the other players no status yet.
-13. No Pro DJ Link network in the virtual machine yet (--net reaches only the internet).
-14. Takes a player number and exchanges status and beats with the other players on the link; does not share tracks yet.
-15. no jog display on the unit
-16. artwork from the player on both decks (stop-gap, no MCU model); pointer not yet from the play position
-17. a host-drawn stand-in, the jog CPU is not emulated
-18. the jog CPU that draws it is not emulated
+1. BEAT FX does not run in real time yet.
+2. Falls behind when the computer is busy.
+3. Drawn by the app, not by the player itself.
+4. Joins the network but shares no tracks yet.
+5. Shares its USB; playing from another player's is not confirmed.
 
 </details>
 <!-- feature-matrix:end -->
@@ -354,3 +341,23 @@ describes the files' licences; it is not legal advice.
 the TI C6x opcode tables; [minimp3](https://github.com/lieff/minimp3);
 [baken](https://github.com/M-Igashi/baken) (MIT), which writes the USB export
 for the folder-of-music setup step.
+
+## Repository layout
+
+| folder | what is in it |
+|---|---|
+| `launcher/` | what `setup.sh` and `start.sh` run: setup, the player profiles' reader, starting the decks, the app and the bridge |
+| `models/` | one profile per player (`<model>.conf`): its board, its firmware and what it supports ([guide](models/README.md)) |
+| `players/` | each player's own files, a folder per player: its face in the virtual deck app (`face.json`), its keys and lamps for the keyboard, the app and MIDI (`actions.py`), and the firmware addresses its mods share (`firmware.py`) |
+| `hw/cdj/` | the emulated boards and the cores they add to QEMU: SH MAIN boards, Blackfin and M16C display processors, the C66x DSP |
+| `patches/` | the changes to QEMU 11.1.2 itself |
+| `linux/` | the Linux players: unpacking their update, the guest kernel and the stand-ins for their hardware |
+| `app/` | the [virtual deck app](docs/using-the-deck.md#virtual-deck) |
+| `midi/` | the [MIDI controller](midi/README.md) bridge, controller profiles and mappings, and the learn tool |
+| `mods/` | the [mods](docs/mods.md), a folder each, and the tools that patch them into the firmware |
+| `scripts/` | the tools behind the launchers: `build/`, `firmware/`, `media/` (USB sticks), `run/`, `net/` (Pro DJ Link); `dev/` holds the developers' debugging, test and Ghidra tools |
+| `packaging/` | the portable program and the release build |
+| `tests/` | the offline unit tests, a folder per part of the tree (`python -m pytest tests -n auto`) |
+| `docs/` | the documentation pages and their images |
+
+[How it works](docs/how-it-works.md#repository-layout) describes each folder in more detail.
